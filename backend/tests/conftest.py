@@ -164,10 +164,15 @@ async def async_db_session_factory():
     with expire_on_commit=False and override FastAPI's get_db dependency.
     """
     test_db_url = os.environ.get("TEST_DATABASE_URL") or "sqlite+aiosqlite:///:memory:"
-    engine_kwargs = {"echo": False}
+    engine_kwargs = {"echo": False, "pool_pre_ping": True}
     if test_db_url.startswith("sqlite"):
         engine_kwargs["connect_args"] = {"check_same_thread": False}
         engine_kwargs["poolclass"] = StaticPool
+    elif "asyncpg" in test_db_url:
+        engine_kwargs["connect_args"] = {
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+        }
 
     async_engine = create_async_engine(test_db_url, **engine_kwargs)
 

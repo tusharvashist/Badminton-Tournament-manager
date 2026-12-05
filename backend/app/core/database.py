@@ -12,13 +12,36 @@ from app.core.config import settings
 
 Base = declarative_base()
 
-# SQLAlchemy 2.0 Async Engine with asyncpg
+def build_async_engine_kwargs(db_url: str) -> Dict[str, Any]:
+    """
+    Build SQLAlchemy create_async_engine kwargs safely for PostgreSQL (asyncpg + Supabase
+    Transaction Pooler port 6543) as well as local SQLite setups.
+    """
+    if db_url.startswith("sqlite"):
+        return {
+            "echo": False,
+            "pool_pre_ping": True,
+            "connect_args": {"check_same_thread": False},
+        }
+
+    connect_args: Dict[str, Any] = {}
+    if "asyncpg" in db_url:
+        connect_args["statement_cache_size"] = 0
+        connect_args["prepared_statement_cache_size"] = 0
+
+    return {
+        "echo": False,
+        "pool_pre_ping": True,
+        "pool_size": 10,
+        "max_overflow": 20,
+        "connect_args": connect_args,
+    }
+
+
+# SQLAlchemy 2.0 Async Engine with asyncpg (statement_cache_size=0 for Supabase PgBouncer port 6543)
 async_engine: AsyncEngine = create_async_engine(
     settings.DATABASE_URL,
-    echo=False,
-    pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20
+    **build_async_engine_kwargs(settings.DATABASE_URL),
 )
 
 # Async session factory

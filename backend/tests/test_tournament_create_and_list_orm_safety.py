@@ -1,13 +1,31 @@
 import uuid
 from sqlalchemy.exc import IntegrityError
 
-from app.core.database import AsyncSessionLocal, get_db
+from app.core.config import Settings
+from app.core.database import AsyncSessionLocal, async_engine, build_async_engine_kwargs, get_db
 from app.main import app
 
 
 def test_async_session_factory_has_expire_on_commit_false():
     """Verify global AsyncSessionLocal sets expire_on_commit=False."""
     assert AsyncSessionLocal.kw.get("expire_on_commit") is False
+
+
+def test_async_engine_disables_statement_cache_for_pgbouncer():
+    """Verify asyncpg uses statement_cache_size=0 + pool_pre_ping=True and SQLite kwargs stay clean."""
+    pg_kwargs = build_async_engine_kwargs("postgresql+asyncpg://user:pass@pooler.supabase.com:6543/postgres")
+    assert pg_kwargs["pool_pre_ping"] is True
+    assert pg_kwargs["connect_args"]["statement_cache_size"] == 0
+    assert pg_kwargs["connect_args"]["prepared_statement_cache_size"] == 0
+
+    sqlite_kwargs = build_async_engine_kwargs("sqlite+aiosqlite:///:memory:")
+    assert sqlite_kwargs["pool_pre_ping"] is True
+    assert sqlite_kwargs["connect_args"] == {"check_same_thread": False}
+    assert "statement_cache_size" not in sqlite_kwargs["connect_args"]
+
+    assert Settings.assemble_async_db_url("postgres://u:p@host:6543/db") == "postgresql+asyncpg://u:p@host:6543/db"
+    assert Settings.assemble_async_db_url("postgresql://u:p@host:6543/db") == "postgresql+asyncpg://u:p@host:6543/db"
+    assert async_engine.pool._pre_ping is True
 
 
 def test_empty_database_returns_no_demo_tournaments_or_players(client, auth_headers):

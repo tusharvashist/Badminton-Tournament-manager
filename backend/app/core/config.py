@@ -22,10 +22,13 @@ class Settings(BaseSettings):
     @classmethod
     def assemble_async_db_url(cls, v: str) -> str:
         if isinstance(v, str):
+            v = v.strip()
             if v.startswith("postgresql://"):
                 return "postgresql+asyncpg://" + v[len("postgresql://"):]
             elif v.startswith("postgres://"):
                 return "postgresql+asyncpg://" + v[len("postgres://"):]
+            elif v.startswith("postgresql+psycopg2://"):
+                return "postgresql+asyncpg://" + v[len("postgresql+psycopg2://"):]
         return v
 
     # Security
