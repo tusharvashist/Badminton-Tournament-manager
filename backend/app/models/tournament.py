@@ -17,6 +17,11 @@ class TournamentStatus(str, enum.Enum):
     COMPLETED = "COMPLETED"
 
 
+class TournamentFormat(str, enum.Enum):
+    KNOCKOUT = "KNOCKOUT"
+    LEAGUE = "LEAGUE"
+
+
 class EventType(str, enum.Enum):
     SINGLES = "SINGLES"
     DOUBLES = "DOUBLES"
@@ -61,6 +66,7 @@ class Tournament(Base):
     upi_ids = Column(JSONB, nullable=False)
     max_non_mixed_events = Column(Integer, default=3, nullable=False)
     max_mixed_events = Column(Integer, default=1, nullable=False)
+    format = Column(String(30), default=TournamentFormat.KNOCKOUT.value, server_default="KNOCKOUT", nullable=False)
     status = Column(String(30), default=TournamentStatus.OPEN.value, nullable=False, index=True)
     created_at = Column(
         DateTime(timezone=True),
@@ -109,10 +115,12 @@ class Category(Base):
     name = Column(String(100), nullable=False)
     event_type = Column(String(20), nullable=False)
     gender_rule = Column(String(20), nullable=False)
-    min_individual_age = Column(Integer, nullable=False)
+    min_individual_age = Column(Integer, nullable=True, default=0)
+    max_individual_age = Column(Integer, nullable=True)
     min_combined_age = Column(Integer, nullable=True)
     entry_fee = Column(Numeric(10, 2), nullable=False)
     draw_size = Column(Integer, default=16, nullable=False)
+    min_entries_required = Column(Integer, default=4, server_default="4", nullable=False)
     prize_tiers = Column(JSONB, nullable=True)
 
     __table_args__ = (

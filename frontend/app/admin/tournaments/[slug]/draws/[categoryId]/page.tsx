@@ -6,31 +6,17 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   Trophy,
   ArrowLeft,
-  Calendar,
   Layers,
-  Sparkles,
   RefreshCw,
-  Users,
-  Shield,
-  Medal,
-  CheckCircle2,
   Printer,
   Radio,
   GripVertical,
   ArrowUpDown,
   ExternalLink,
-  ChevronRight,
-  ChevronDown,
-  Info,
   Check,
-  X,
-  Share2,
   Lock,
-  Tag,
-  AlertCircle
 } from 'lucide-react';
 import {
-  fetchTournamentBySlug,
   fetchAdminDashboard,
   fetchCategoryBracket,
   generateCategoryDraw,
@@ -39,11 +25,13 @@ import {
   Tournament,
   Category,
   DrawBracketResponse,
-  DrawMatchResponse,
-  BracketRound,
-  EntryResponse
+  EntryResponse,
 } from '@/lib/api';
 import PrintableDrawSheet from '@/components/PrintableDrawSheet';
+import { StatusBadge } from '@/components/StatusBadge';
+import InlineAlert from '@/components/InlineAlert';
+import LoadingState from '@/components/LoadingState';
+import { formatFriendlyError } from '@/lib/utils';
 
 interface SlotRow {
   slotIndex: number;
@@ -73,37 +61,33 @@ export default function AdminDrawEditorPage() {
   const [bracket, setBracket] = useState<DrawBracketResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
-  const [swapping, setSwapping] = useState(false);
+  const [, setSwapping] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [isPublished, setIsPublished] = useState(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
 
-  // Drag and drop state
   const [draggedSlotIndex, setDraggedSlotIndex] = useState<number | null>(null);
   const [dragOverSlotIndex, setDragOverSlotIndex] = useState<number | null>(null);
-
-  // Manual slot selector modal / picker
   const [manualSwapSource, setManualSwapSource] = useState<number | null>(null);
 
-  // 1. Fetch Tournament and Category Draw with strict ownership check
   useEffect(() => {
     async function loadData() {
       try {
         setLoading(true);
         const token = typeof window !== 'undefined' ? localStorage.getItem('shuttlepro_token') : null;
         if (!token) {
-          router.replace(`/login?role=organizer&redirect=${encodeURIComponent(`/admin/tournaments/${slug}/draws/${categoryId}`)}`);
+          router.replace(
+            `/login?role=organizer&redirect=${encodeURIComponent(`/admin/tournaments/${slug}/draws/${categoryId}`)}`
+          );
           return;
         }
         setAuthToken(token);
 
-        // Verify tournament ownership and fetch admin details
         const adminData = await fetchAdminDashboard(slug, token);
         const tourneyData = adminData.tournament;
         setTournament(tourneyData as any);
 
-        // Find current category
         const decodedParam = decodeURIComponent(categoryId);
         const categoriesList = tourneyData.categories || (adminData as any).category_breakdown || [];
         const matchedCat = categoriesList.find(
@@ -113,11 +97,8 @@ export default function AdminDrawEditorPage() {
             c.code?.toLowerCase() === categoryId.toLowerCase() ||
             c.code?.toLowerCase() === decodedParam.toLowerCase()
         );
-        if (matchedCat) {
-          setCategory(matchedCat as any);
-        }
+        if (matchedCat) setCategory(matchedCat as any);
 
-        // Fetch bracket
         const targetId = matchedCat?.id ? String(matchedCat.id) : decodedParam;
         let bracketData: DrawBracketResponse;
         try {
@@ -130,26 +111,25 @@ export default function AdminDrawEditorPage() {
         }
 
         setBracket(bracketData);
-        setIsPublished(bracketData.is_published ?? (tourneyData.status === 'DRAWS_LIVE'));
+        setIsPublished(bracketData.is_published ?? tourneyData.status === 'DRAWS_LIVE');
         setAccessDenied(false);
       } catch (err: any) {
-        console.error('Failed to load draw data:', err);
         if (
           err.status === 401 ||
           err.message?.includes('401') ||
           err.message?.toLowerCase().includes('credentials') ||
           err.message?.toLowerCase().includes('not authenticated')
         ) {
-          router.replace(`/login?role=organizer&redirect=${encodeURIComponent(`/admin/tournaments/${slug}/draws/${categoryId}`)}`);
+          router.replace(
+            `/login?role=organizer&redirect=${encodeURIComponent(`/admin/tournaments/${slug}/draws/${categoryId}`)}`
+          );
           return;
         }
         if (
           err.status === 403 ||
           err.status === 404 ||
           err.message?.includes('403') ||
-          err.message?.includes('404') ||
-          err.message?.toLowerCase().includes('not found') ||
-          err.message?.toLowerCase().includes('forbidden')
+          err.message?.includes('404')
         ) {
           setAccessDenied(true);
         }
@@ -163,14 +143,12 @@ export default function AdminDrawEditorPage() {
     }
   }, [slug, categoryId, router]);
 
-  // 3. Extract Round 1 Slot Rows for Google Sheets / Table layout
   const slotRows: SlotRow[] = useMemo(() => {
     if (!bracket || !bracket.rounds || bracket.rounds.length === 0) return [];
     const r1 = bracket.rounds[0];
     const rows: SlotRow[] = [];
 
     r1.matches.forEach((m, mIdx) => {
-      // Slot A (even slot index)
       const slotIndexA = mIdx * 2;
       rows.push({
         slotIndex: slotIndexA,
@@ -185,10 +163,9 @@ export default function AdminDrawEditorPage() {
         partnerName: m.slot_a_entry?.player2_name,
         clubOrPoolGroup: m.slot_a_entry?.club_or_pool_group || m.slot_a_entry?.player1_city || '—',
         city: m.slot_a_entry?.player1_city || '—',
-        courtNumber: m.court_number
+        courtNumber: m.court_number,
       });
 
-      // Slot B (odd slot index)
       const slotIndexB = mIdx * 2 + 1;
       rows.push({
         slotIndex: slotIndexB,
@@ -203,22 +180,20 @@ export default function AdminDrawEditorPage() {
         partnerName: m.slot_b_entry?.player2_name,
         clubOrPoolGroup: m.slot_b_entry?.club_or_pool_group || m.slot_b_entry?.player1_city || '—',
         city: m.slot_b_entry?.player1_city || '—',
-        courtNumber: m.court_number
+        courtNumber: m.court_number,
       });
     });
 
     return rows;
   }, [bracket]);
 
-  // 4. Handle Slot Swap (via Drag & Drop or Manual Selection)
   const handleSlotSwap = async (slotA: number, slotB: number) => {
     if (slotA === slotB) return;
     const targetCatId = category?.id ? String(category.id) : decodeURIComponent(categoryId);
 
-    const nameA = slotRows[slotA]?.name || `Slot #${slotA + 1}`;
-    const nameB = slotRows[slotB]?.name || `Slot #${slotB + 1}`;
+    const nameA = slotRows[slotA]?.name || `Slot ${slotA + 1}`;
+    const nameB = slotRows[slotB]?.name || `Slot ${slotB + 1}`;
 
-    // Optimistically update the UI bracket
     const previousBracket = bracket;
     if (bracket && bracket.rounds && bracket.rounds.length > 0) {
       try {
@@ -258,7 +233,6 @@ export default function AdminDrawEditorPage() {
             }
           });
 
-          // Propagate to Round 2 feeder matches in optimistic view
           if (optimisticBracket.rounds.length > 1) {
             const r2 = optimisticBracket.rounds[1];
             r1.matches.forEach((m: any) => {
@@ -280,16 +254,14 @@ export default function AdminDrawEditorPage() {
 
           setBracket(optimisticBracket);
         }
-      } catch (optErr) {
-        console.warn('Optimistic draw update skipped:', optErr);
+      } catch {
+        // Ignore optimistic update issues
       }
     }
 
     try {
       setSwapping(true);
       const updatedBracket = await swapDrawSlots(targetCatId, slotA, slotB, authToken || undefined, slug);
-
-      // Re-fetch category bracket after a successful swap to ensure full sync
       try {
         const freshBracket = await fetchCategoryBracket(targetCatId, authToken || undefined, slug);
         setBracket(freshBracket);
@@ -298,15 +270,11 @@ export default function AdminDrawEditorPage() {
       }
 
       setToastError(null);
-      setToastMessage(`✓ Swapped Slot #${slotA + 1} (${nameA}) ⇄ Slot #${slotB + 1} (${nameB})`);
+      setToastMessage(`Swapped Slot ${slotA + 1} (${nameA}) with Slot ${slotB + 1} (${nameB}).`);
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
-      console.error('Draw slot swap error:', err);
-      if (previousBracket) {
-        setBracket(previousBracket);
-      }
-      const errorDetail = err?.detail || err?.message || 'Failed to swap draw slots';
-      setToastError(`Slot swap error: ${errorDetail}`);
+      if (previousBracket) setBracket(previousBracket);
+      setToastError(formatFriendlyError(err, 'Could not swap slots.'));
       setTimeout(() => setToastError(null), 6000);
     } finally {
       setSwapping(false);
@@ -316,7 +284,6 @@ export default function AdminDrawEditorPage() {
     }
   };
 
-  // 5. Handle Publish Draws Toggle
   const handleTogglePublish = async () => {
     const targetCatId = category?.id ? String(category.id) : decodeURIComponent(categoryId);
     const nextState = !isPublished;
@@ -324,36 +291,26 @@ export default function AdminDrawEditorPage() {
       setPublishing(true);
       await publishCategoryDraw(targetCatId, nextState, authToken || undefined, slug);
       setIsPublished(nextState);
-      setToastMessage(
-        nextState
-          ? '🚀 Draws PUBLISHED LIVE! Public bracket is now accessible.'
-          : 'Draws un-published to DRAFT status.'
-      );
+      setToastMessage(nextState ? 'Draws published live.' : 'Draws set to draft.');
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
-      alert(`Publish error: ${err.message}`);
+      setToastError(err.message || 'Could not update publish status.');
     } finally {
       setPublishing(false);
     }
   };
 
-  // 6. Handle Print / Export PDF
-  const handlePrint = () => {
-    window.print();
-  };
-
-  // 7. Handle Re-Generate Clean Draw
   const handleRegenerate = async () => {
-    if (!confirm('Re-generate knockout draw from scratch? Any manual swaps will be reset to standard BWF seed anchor order.')) return;
+    if (!confirm('Reset draw to standard BWF seed positions? Manual swaps will be cleared.')) return;
     const targetCatId = category?.id ? String(category.id) : decodeURIComponent(categoryId);
     try {
       setLoading(true);
       const newBracket = await generateCategoryDraw(targetCatId, authToken || undefined, slug);
       setBracket(newBracket);
-      setToastMessage('✓ Draw re-generated with fresh BWF seed anchors and pool separation.');
+      setToastMessage('Draw reset with seed anchors.');
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
-      alert(`Re-generation error: ${err.message}`);
+      setToastError(err.message || 'Could not reset draw.');
     } finally {
       setLoading(false);
     }
@@ -362,259 +319,228 @@ export default function AdminDrawEditorPage() {
   if (accessDenied) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white px-4">
-        <div className="max-w-md w-full p-8 rounded-2xl bg-slate-900 border border-red-500/30 text-center space-y-4 shadow-2xl">
-          <div className="w-16 h-16 mx-auto rounded-full bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center">
-            <Lock className="w-8 h-8" />
-          </div>
-          <h2 className="text-xl font-black text-white">Access Denied / Tournament Not Found</h2>
-          <p className="text-xs text-slate-400 leading-relaxed">
-            You do not have permission to view or manage this tournament draw, or the tournament does not exist.
-            Redirecting you back to your organizer dashboard...
+        <div className="max-w-md w-full p-6 rounded-2xl bg-slate-900 border border-rose-500/30 text-center space-y-3">
+          <Lock className="w-8 h-8 text-rose-400 mx-auto" />
+          <h1 className="text-lg font-bold text-white">Access Denied</h1>
+          <p className="text-xs text-slate-400">
+            You do not have permission to edit this draw, or the tournament was not found.
           </p>
+          <Link
+            href="/admin"
+            className="inline-block px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
+          >
+            Back to My Tournaments
+          </Link>
         </div>
       </div>
     );
   }
 
   if (loading && !bracket) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white">
-        <div className="w-12 h-12 rounded-full border-4 border-emerald-500/20 border-t-emerald-400 animate-spin mb-4" />
-        <p className="text-slate-400 text-sm font-medium">Loading Knockout Draw Editor...</p>
-      </div>
-    );
+    return <LoadingState label="Loading draw editor..." fullScreen />;
   }
 
-  const categoryTitle = category?.name || bracket?.category_name || 'Men’s Doubles Combined 80+';
-  const categoryCode = category?.code || bracket?.category_code || 'MD80+';
+  const categoryTitle = category?.name || bracket?.category_name || 'Category Draw';
+  const categoryCode = category?.code || bracket?.category_code || 'DRAW';
   const bracketSize = bracket?.bracket_size || slotRows.length || 16;
   const numByes = slotRows.filter((s) => s.isBye).length;
   const numPlayers = slotRows.length - numByes;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-emerald-500 selection:text-black print:min-h-0 print:bg-white print:text-black">
-      {/* ------------------------------------------------------------------- */}
-      {/* TOP NAV BAR & ACTIONS                                               */}
-      {/* ------------------------------------------------------------------- */}
-      <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 print:hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3">
-            {/* Back link & Title */}
-            <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-slate-950 text-slate-100 print:min-h-0 print:bg-white print:text-black">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5 print:hidden">
+        {/* Top Bar */}
+        <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <Link
                 href={`/admin/tournaments/${slug}`}
-                className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 transition"
-                title="Back to Admin Dashboard"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-white transition"
               >
-                <ArrowLeft className="w-4 h-4" />
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to Console
               </Link>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 text-[10px] font-black border border-emerald-500/30">
-                    {categoryCode}
-                  </span>
-                  <span className="text-xs text-slate-400 font-medium">Draw Builder & Seeding Editor</span>
-                </div>
-                <h1 className="text-base sm:text-lg font-black text-white truncate max-w-[280px] sm:max-w-md">
-                  {categoryTitle}
-                </h1>
-              </div>
+              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-xs font-bold border border-emerald-500/30">
+                {categoryCode}
+              </span>
+              <StatusBadge
+                tone={isPublished ? 'emerald' : 'amber'}
+                label={isPublished ? 'Published Live' : 'Draft'}
+              />
             </div>
-
-            {/* Actions: Re-generate, PDF/Print, Publish Live Toggle */}
-            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-              <button
-                type="button"
-                onClick={handleRegenerate}
-                title="Reset to automated BWF seed anchors"
-                className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-                <span className="hidden sm:inline">Reset Anchors</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-slate-300 hover:text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm"
-              >
-                <Printer className="w-3.5 h-3.5 text-emerald-400" />
-                Export Draw PDF
-              </button>
-
-              {/* Publish Draws Toggle */}
-              <button
-                type="button"
-                onClick={handleTogglePublish}
-                disabled={publishing}
-                className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition flex items-center gap-2 shadow-lg ${
-                  isPublished
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
-                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                }`}
-              >
-                <Radio className={`w-3.5 h-3.5 ${isPublished ? 'animate-pulse text-slate-950' : 'text-slate-400'}`} />
-                {isPublished ? 'Draws Live (Public)' : 'Draft (Unpublished)'}
-              </button>
-
-              <Link
-                href={`/t/${slug}/draws?category=${categoryCode}`}
-                target="_blank"
-                className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 text-emerald-400 text-xs font-bold transition flex items-center gap-1"
-                title="Open Public Viewer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Public View</span>
-              </Link>
-            </div>
+            <h1 className="text-xl font-extrabold text-white truncate">{categoryTitle}</h1>
+            <p className="text-xs text-slate-400">
+              {bracketSize} Slots • {numPlayers} Players • {numByes} BYEs
+            </p>
           </div>
-        </div>
-      </header>
 
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-20 right-6 z-50 p-4 rounded-xl bg-emerald-500 text-slate-950 font-black text-xs shadow-2xl flex items-center gap-2 animate-bounce print:hidden">
-          <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      {/* Error Toast Notification */}
-      {toastError && (
-        <div className="fixed top-20 right-6 z-50 p-4 rounded-xl bg-red-600 text-white font-black text-xs shadow-2xl flex items-center gap-2 print:hidden border border-red-400">
-          <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          <span className="max-w-md">{toastError}</span>
-          <button
-            type="button"
-            onClick={() => setToastError(null)}
-            className="ml-2 hover:opacity-80 font-bold"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 print:hidden">
-        {toastError && (
-          <div className="p-4 rounded-xl bg-red-950/80 border border-red-500/50 text-red-200 text-xs font-bold flex items-center justify-between gap-3 print:hidden">
-            <div className="flex items-center gap-2.5">
-              <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0" />
-              <span>{toastError}</span>
-            </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setToastError(null)}
-              className="px-2 py-1 rounded bg-red-900/60 hover:bg-red-800/80 text-white text-[11px] font-bold"
+              onClick={handleRegenerate}
+              className="min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-slate-700 text-slate-200 text-xs font-semibold transition inline-flex items-center gap-1.5"
             >
-              Dismiss
+              <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+              Reset Draw
             </button>
-          </div>
-        )}
 
-        {/* Draw Meta Summary Card */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900 to-slate-950 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-              <Layers className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-white">{categoryCode} Knockout Bracket</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                  {bracketSize} Slots
-                </span>
-                {isPublished ? (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" /> Live
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                    Draft
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {numPlayers} Players / Pairs • {numByes} BYEs • Drag any row to swap slots or assign a player to a BYE position.
-              </p>
-            </div>
-          </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-slate-200 text-xs font-semibold transition inline-flex items-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5 text-emerald-400" />
+              Print / PDF
+            </button>
 
-          <div className="flex items-center gap-3 text-xs">
-            <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
-              <span className="text-slate-500">Seed 1:</span> <strong className="text-amber-300">Slot 1</strong>
-            </div>
-            <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
-              <span className="text-slate-500">Seed 2:</span> <strong className="text-slate-200">Slot {bracketSize}</strong>
-            </div>
-            <div className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-300">
-              <span className="text-slate-500">Seed 3/4:</span> <strong className="text-amber-400">Slots {bracketSize / 2} & {(bracketSize / 2) + 1}</strong>
-            </div>
+            <button
+              type="button"
+              onClick={handleTogglePublish}
+              disabled={publishing}
+              className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                isPublished
+                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                  : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5" />
+              {isPublished ? 'Published' : 'Publish Live'}
+            </button>
+
+            <Link
+              href={`/t/${slug}/draws?category=${categoryCode}`}
+              target="_blank"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/40 text-emerald-400 transition"
+              title="Public View"
+            >
+              <ExternalLink className="w-4 h-4" />
+            </Link>
           </div>
         </div>
 
-        {/* ----------------------------------------------------------------- */}
-        {/* SPLIT VIEW: SPREADSHEET (LEFT) + VISUAL BRACKET PREVIEW (RIGHT)   */}
-        {/* ----------------------------------------------------------------- */}
+        {toastMessage && (
+          <InlineAlert variant="success" onDismiss={() => setToastMessage(null)}>
+            {toastMessage}
+          </InlineAlert>
+        )}
+
+        {toastError && (
+          <InlineAlert variant="error" onDismiss={() => setToastError(null)}>
+            {toastError}
+          </InlineAlert>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* =============================================================== */}
-          {/* LEFT: SPREADSHEET / DRAG-AND-DROP SLOT TABLE (7 Cols)           */}
-          {/* =============================================================== */}
-          <section className="lg:col-span-6 xl:col-span-5 space-y-3">
+          {/* Round 1 Slot Table */}
+          <section className="lg:col-span-5 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-1.5">
+                <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
                   <GripVertical className="w-4 h-4 text-emerald-400" />
-                  Round 1 Draw Order (Spreadsheet Layout)
+                  Round 1 Slots
                 </h2>
-                <p className="text-[11px] text-slate-400">
-                  Drag and drop any row to swap slots or move into a BYE.
-                </p>
+                <p className="text-xs text-slate-400">Drag rows or tap Swap to reorder slots.</p>
               </div>
-
               {manualSwapSource !== null && (
                 <button
                   type="button"
                   onClick={() => setManualSwapSource(null)}
-                  className="text-[11px] text-amber-400 hover:underline"
+                  className="text-xs text-amber-400 hover:underline font-semibold"
                 >
                   Cancel Swap
                 </button>
               )}
             </div>
 
-            {/* Google Sheets / Spreadsheet Style Table */}
-            <div className="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden shadow-2xl">
-              <div className="overflow-x-auto">
+            <div className="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+              {/* Mobile Slot Cards */}
+              <div className="md:hidden divide-y divide-slate-800">
+                {slotRows.map((row) => {
+                  const isSelectedForSwap = manualSwapSource === row.slotIndex;
+                  const isMatchBoundary = row.slotIndex % 2 === 1;
+                  return (
+                    <div
+                      key={`m-${row.slotIndex}`}
+                      className={`p-3.5 flex items-center justify-between gap-3 ${
+                        isMatchBoundary ? 'border-b-2 border-slate-700' : ''
+                      } ${isSelectedForSwap ? 'bg-amber-500/15' : ''}`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-slate-300">
+                            Slot {row.slotNumber}
+                          </span>
+                          <span className="text-[11px] text-slate-500">M{row.matchNumber}</span>
+                          {row.seedRank && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold text-[10px]">
+                              Seed #{row.seedRank}
+                            </span>
+                          )}
+                        </div>
+                        {row.isBye ? (
+                          <div className="text-xs font-semibold text-slate-400">BYE</div>
+                        ) : (
+                          <div>
+                            <div className="text-sm font-bold text-white truncate">{row.name}</div>
+                            {row.partnerName && (
+                              <div className="text-xs text-slate-400 truncate">+ {row.partnerName}</div>
+                            )}
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {row.clubOrPoolGroup}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="shrink-0">
+                        {manualSwapSource === null ? (
+                          <button
+                            type="button"
+                            onClick={() => setManualSwapSource(row.slotIndex)}
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                          >
+                            <ArrowUpDown className="w-3.5 h-3.5 text-emerald-400" />
+                            Swap
+                          </button>
+                        ) : manualSwapSource === row.slotIndex ? (
+                          <button
+                            type="button"
+                            onClick={() => setManualSwapSource(null)}
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold"
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSlotSwap(manualSwapSource, row.slotIndex)}
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs"
+                          >
+                            Swap Here
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-950 text-slate-400 font-bold uppercase tracking-wider border-b border-slate-800 text-[10px]">
+                  <thead className="bg-slate-950 text-slate-400 font-bold uppercase border-b border-slate-800 text-[11px]">
                     <tr>
-                      <th className="py-2.5 px-3 w-8 text-center">#</th>
-                      <th className="py-2.5 px-2 w-10 text-center">Move</th>
-                      <th className="py-2.5 px-3">Slot & Seed</th>
-                      <th className="py-2.5 px-3">Player / Partner</th>
-                      <th className="py-2.5 px-3">Club / Pool</th>
-                      <th className="py-2.5 px-2 text-center">Action</th>
+                      <th className="py-2.5 px-3">Slot</th>
+                      <th className="py-2.5 px-3">Player / Pair</th>
+                      <th className="py-2.5 px-3">Club</th>
+                      <th className="py-2.5 px-3 text-right">Swap</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60 font-medium">
-                    {slotRows.map((row, idx) => {
+                  <tbody className="divide-y divide-slate-800/60">
+                    {slotRows.map((row) => {
                       const isDragged = draggedSlotIndex === row.slotIndex;
                       const isDragOver = dragOverSlotIndex === row.slotIndex;
                       const isSelectedForSwap = manualSwapSource === row.slotIndex;
                       const isMatchBoundary = row.slotIndex % 2 === 1;
-
-                      // Seed Rank styling
-                      let seedBadge = null;
-                      if (row.seedRank === 1) {
-                        seedBadge = <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-black text-[10px]">🥇 #1</span>;
-                      } else if (row.seedRank === 2) {
-                        seedBadge = <span className="px-1.5 py-0.5 rounded bg-slate-300/20 text-slate-200 border border-slate-400/40 font-black text-[10px]">🥈 #2</span>;
-                      } else if (row.seedRank === 3) {
-                        seedBadge = <span className="px-1.5 py-0.5 rounded bg-amber-700/20 text-amber-400 border border-amber-700/40 font-black text-[10px]">🥉 #3</span>;
-                      } else if (row.seedRank === 4) {
-                        seedBadge = <span className="px-1.5 py-0.5 rounded bg-amber-600/20 text-amber-400 border border-amber-600/40 font-black text-[10px]">🎖️ #4</span>;
-                      }
 
                       return (
                         <tr
@@ -626,9 +552,7 @@ export default function AdminDrawEditorPage() {
                             setDragOverSlotIndex(row.slotIndex);
                           }}
                           onDragLeave={() => {
-                            if (dragOverSlotIndex === row.slotIndex) {
-                              setDragOverSlotIndex(null);
-                            }
+                            if (dragOverSlotIndex === row.slotIndex) setDragOverSlotIndex(null);
                           }}
                           onDrop={(e) => {
                             e.preventDefault();
@@ -636,97 +560,65 @@ export default function AdminDrawEditorPage() {
                               handleSlotSwap(draggedSlotIndex, row.slotIndex);
                             }
                           }}
-                          className={`transition cursor-grab active:cursor-grabbing select-none ${
+                          className={`cursor-grab active:cursor-grabbing transition ${
                             isMatchBoundary ? 'border-b-2 border-slate-800' : ''
                           } ${
                             isDragged
                               ? 'opacity-40 bg-slate-800/60'
                               : isDragOver
-                              ? 'bg-emerald-500/20 ring-2 ring-emerald-400 ring-inset'
+                              ? 'bg-emerald-500/20'
                               : isSelectedForSwap
-                              ? 'bg-amber-500/20 ring-2 ring-amber-400 ring-inset'
-                              : row.isBye
-                              ? 'bg-slate-950/40 hover:bg-slate-800/30'
-                              : 'hover:bg-slate-800/40'
+                              ? 'bg-amber-500/20'
+                              : 'hover:bg-slate-800/30'
                           }`}
                         >
-                          {/* Row Index */}
-                          <td className="py-2.5 px-3 text-center text-slate-500 font-mono text-[11px]">
-                            {row.slotNumber}
-                          </td>
-
-                          {/* Drag Handle */}
-                          <td className="py-2.5 px-2 text-center text-slate-500 group-hover:text-slate-300">
-                            <GripVertical className="w-4 h-4 mx-auto text-slate-600 hover:text-emerald-400 transition" />
-                          </td>
-
-                          {/* Slot # & Seed Rank */}
-                          <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs font-bold text-slate-300">
-                                S{row.slotNumber}
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span className="font-mono font-bold text-slate-300">S{row.slotNumber}</span>
+                            {row.seedRank && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold text-[10px]">
+                                #{row.seedRank}
                               </span>
-                              {seedBadge}
-                              <span className="text-[10px] text-slate-500 font-mono">
-                                (M{row.matchNumber})
-                              </span>
-                            </div>
+                            )}
                           </td>
 
-                          {/* Player / Partner Name */}
                           <td className="py-2.5 px-3">
                             {row.isBye ? (
-                              <span className="inline-block px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-bold text-[10px] uppercase tracking-wider">
-                                ⚪ BYE Slot
+                              <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-semibold text-[11px]">
+                                BYE
                               </span>
                             ) : (
                               <div>
-                                <div className="font-bold text-white text-xs leading-tight">
-                                  {row.name}
-                                </div>
+                                <div className="font-semibold text-white">{row.name}</div>
                                 {row.partnerName && (
-                                  <div className="text-[11px] text-slate-400 leading-tight">
-                                    + {row.partnerName}
-                                  </div>
+                                  <div className="text-[11px] text-slate-400">+ {row.partnerName}</div>
                                 )}
                               </div>
                             )}
                           </td>
 
-                          {/* Club / Pool Group */}
-                          <td className="py-2.5 px-3">
-                            {row.isBye ? (
-                              <span className="text-slate-600 text-[11px]">—</span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] font-semibold text-slate-300 truncate max-w-[120px]">
-                                <Tag className="w-2.5 h-2.5 text-emerald-400 flex-shrink-0" />
-                                {row.clubOrPoolGroup}
-                              </span>
-                            )}
+                          <td className="py-2.5 px-3 text-slate-400 truncate max-w-[110px]">
+                            {row.isBye ? '—' : row.clubOrPoolGroup}
                           </td>
 
-                          {/* Action (Manual Swap Selector) */}
-                          <td className="py-2.5 px-2 text-center">
+                          <td className="py-2.5 px-3 text-right">
                             {manualSwapSource === null ? (
                               <button
                                 type="button"
                                 onClick={() => setManualSwapSource(row.slotIndex)}
-                                title="Swap with another slot"
-                                className="p-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-slate-400 hover:text-emerald-300 transition"
+                                title="Swap slot"
+                                className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-slate-400 hover:text-emerald-300 transition"
                               >
                                 <ArrowUpDown className="w-3.5 h-3.5" />
                               </button>
                             ) : manualSwapSource === row.slotIndex ? (
-                              <span className="text-[10px] font-black text-amber-400 animate-pulse">
-                                Pick Target
-                              </span>
+                              <span className="text-[11px] font-bold text-amber-400">Pick target</span>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => handleSlotSwap(manualSwapSource, row.slotIndex)}
-                                className="px-2 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[10px] uppercase transition shadow"
+                                className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition"
                               >
-                                Swap Here
+                                Swap
                               </button>
                             )}
                           </td>
@@ -737,120 +629,79 @@ export default function AdminDrawEditorPage() {
                 </table>
               </div>
             </div>
-
-            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
-              <Info className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-              <span>
-                <strong>How it works:</strong> Click & drag any row onto another slot to immediately swap players or assign a player to a BYE. All subsequent rounds update automatically.
-              </span>
-            </div>
           </section>
 
-          {/* =============================================================== */}
-          {/* RIGHT: LIVE INTERACTIVE KNOCKOUT BRACKET PREVIEW (5-7 Cols)     */}
-          {/* =============================================================== */}
-          <section className="lg:col-span-6 xl:col-span-7 space-y-3">
+          {/* Bracket Preview */}
+          <section className="lg:col-span-7 space-y-3">
             <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <Trophy className="w-4 h-4 text-emerald-400" />
-                  Live Knockout Bracket Tree
-                </h2>
-                <p className="text-[11px] text-slate-400">
-                  Reflects Round 1 swaps and BYE advancements in real-time.
-                </p>
-              </div>
-
-              <span className="text-[10px] font-mono font-bold text-slate-400 px-2 py-0.5 rounded bg-slate-900 border border-slate-800">
-                {bracket?.rounds?.length || 4} Rounds
-              </span>
+              <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
+                <Trophy className="w-4 h-4 text-emerald-400" />
+                Bracket Preview
+              </h2>
+              <span className="text-xs text-slate-400">{bracket?.rounds?.length || 0} rounds</span>
             </div>
 
-            {/* Bracket Scroll Container */}
-            <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 overflow-x-auto shadow-2xl">
-              <div className="flex gap-6 sm:gap-8 min-w-[720px] pb-4">
-                {bracket?.rounds?.map((round, rIdx) => (
-                  <div key={round.round_number} className="flex-1 flex flex-col min-w-[190px]">
-                    {/* Round Header */}
-                    <div className="text-center pb-3 mb-3 border-b border-slate-800">
-                      <div className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
+            <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 overflow-x-auto">
+              <div className="flex gap-5 min-w-[680px] pb-2">
+                {bracket?.rounds?.map((round) => (
+                  <div key={round.round_number} className="flex-1 flex flex-col min-w-[185px]">
+                    <div className="text-center pb-2.5 mb-3 border-b border-slate-800">
+                      <div className="text-xs font-bold uppercase text-emerald-400">
                         {round.round_name}
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-medium">
-                        {round.matches.length} {round.matches.length === 1 ? 'Match' : 'Matches'}
                       </div>
                     </div>
 
-                    {/* Round Matches Column */}
-                    <div className="flex-1 flex flex-col justify-around gap-4">
+                    <div className="flex-1 flex flex-col justify-around gap-3.5">
                       {round.matches.map((m) => {
-                        const isA_winner = m.winner_entry_id && m.winner_entry_id === m.slot_a_entry_id;
-                        const isB_winner = m.winner_entry_id && m.winner_entry_id === m.slot_b_entry_id;
+                        const isAWinner =
+                          m.winner_entry_id && m.winner_entry_id === m.slot_a_entry_id;
+                        const isBWinner =
+                          m.winner_entry_id && m.winner_entry_id === m.slot_b_entry_id;
 
                         return (
                           <div
                             key={m.id}
-                            className={`rounded-xl border transition p-2.5 bg-slate-950/80 shadow-md ${
-                              m.is_bye
-                                ? 'border-slate-800/70'
-                                : 'border-slate-800 hover:border-emerald-500/50'
-                            }`}
+                            className="rounded-xl border border-slate-800 p-2.5 bg-slate-950/80 space-y-1"
                           >
-                            {/* Match Header: Court & Number */}
-                            <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono mb-1.5">
+                            <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
                               <span>M{m.match_number}</span>
-                              <span>{m.court_number || `Court ${(m.match_number % 4) + 1}`}</span>
+                              <span>{m.court_number || 'Court TBD'}</span>
                             </div>
 
-                            {/* Slot A Team */}
                             <div
-                              className={`flex items-center justify-between p-1.5 rounded-lg mb-1 transition text-xs ${
-                                isA_winner
+                              className={`flex items-center justify-between p-1.5 rounded-lg text-xs ${
+                                isAWinner
                                   ? 'bg-emerald-500/20 text-emerald-300 font-bold'
                                   : m.slot_a_entry
                                   ? 'bg-slate-900 text-slate-200'
                                   : 'bg-slate-900/40 text-slate-500'
                               }`}
                             >
-                              <div className="truncate max-w-[130px] flex items-center gap-1">
-                                {m.slot_a_entry?.seed_rank && (
-                                  <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300 font-bold">
-                                    #{m.slot_a_entry.seed_rank}
-                                  </span>
-                                )}
-                                <span className="truncate">
-                                  {m.slot_a_entry?.player1_name || (m.is_bye ? 'BYE' : 'TBD')}
-                                </span>
-                              </div>
-                              {isA_winner && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                              <span className="truncate max-w-[130px]">
+                                {m.slot_a_entry?.seed_rank ? `[${m.slot_a_entry.seed_rank}] ` : ''}
+                                {m.slot_a_entry?.player1_name || (m.is_bye ? 'BYE' : 'TBD')}
+                              </span>
+                              {isAWinner && <Check className="w-3.5 h-3.5 text-emerald-400" />}
                             </div>
 
-                            {/* Slot B Team */}
                             <div
-                              className={`flex items-center justify-between p-1.5 rounded-lg transition text-xs ${
-                                isB_winner
+                              className={`flex items-center justify-between p-1.5 rounded-lg text-xs ${
+                                isBWinner
                                   ? 'bg-emerald-500/20 text-emerald-300 font-bold'
                                   : m.slot_b_entry
                                   ? 'bg-slate-900 text-slate-200'
                                   : 'bg-slate-900/40 text-slate-500'
                               }`}
                             >
-                              <div className="truncate max-w-[130px] flex items-center gap-1">
-                                {m.slot_b_entry?.seed_rank && (
-                                  <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300 font-bold">
-                                    #{m.slot_b_entry.seed_rank}
-                                  </span>
-                                )}
-                                <span className="truncate">
-                                  {m.slot_b_entry?.player1_name || (m.is_bye ? 'BYE' : 'TBD')}
-                                </span>
-                              </div>
-                              {isB_winner && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                              <span className="truncate max-w-[130px]">
+                                {m.slot_b_entry?.seed_rank ? `[${m.slot_b_entry.seed_rank}] ` : ''}
+                                {m.slot_b_entry?.player1_name || (m.is_bye ? 'BYE' : 'TBD')}
+                              </span>
+                              {isBWinner && <Check className="w-3.5 h-3.5 text-emerald-400" />}
                             </div>
 
-                            {/* Match Status / Score */}
                             {m.score_text && (
-                              <div className="mt-1.5 text-center text-[10px] font-mono font-bold text-amber-400">
+                              <div className="text-center text-[10px] font-mono font-bold text-amber-400">
                                 {m.score_text}
                               </div>
                             )}
@@ -866,7 +717,6 @@ export default function AdminDrawEditorPage() {
         </div>
       </main>
 
-      {/* Dedicated Printable Landscape Official Draw Sheet */}
       <PrintableDrawSheet
         tournament={tournament}
         categoryTitle={categoryTitle}

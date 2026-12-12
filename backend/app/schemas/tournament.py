@@ -10,10 +10,12 @@ class CategoryBase(BaseModel):
     name: str = Field(..., max_length=100, example="Men's Doubles 80+ (min age 35)")
     event_type: str = Field(..., example="DOUBLES")  # SINGLES, DOUBLES, MIXED_DOUBLES
     gender_rule: str = Field(..., example="MALE")    # MALE, FEMALE, MIXED
-    min_individual_age: int = Field(..., ge=0, example=35)
+    min_individual_age: Optional[int] = Field(default=0, ge=0, example=35)
+    max_individual_age: Optional[int] = Field(default=None, ge=0, example=55)
     min_combined_age: Optional[int] = Field(None, ge=0, example=80)
     entry_fee: Decimal = Field(..., ge=0, example=3000.00)
     draw_size: int = Field(default=16, ge=4, le=128)
+    min_entries_required: int = Field(default=4, ge=1, le=128, example=4)
     prize_tiers: Optional[Dict[str, Any]] = Field(
         default=None,
         example={"8-15": {"1st": 3000, "2nd": 2000}, "16+": {"1st": 5000, "2nd": 4000}}
@@ -56,6 +58,7 @@ class TournamentBase(BaseModel):
     upi_ids: List[str] = Field(..., example=["organizer@upi"])
     max_non_mixed_events: int = Field(default=3, ge=1, le=10)
     max_mixed_events: int = Field(default=1, ge=0, le=5)
+    format: str = Field(default="KNOCKOUT", max_length=30, example="KNOCKOUT")
     status: str = Field(default="OPEN", max_length=30)
 
 

@@ -35,7 +35,7 @@ from app.api.deps import (
 )
 from app.models.organizer import Organizer
 from app.models.player import Player
-from app.models.tournament import Tournament, Category, TournamentStatus
+from app.models.tournament import Tournament, Category, TournamentStatus, TournamentFormat
 from app.models.payment import PaymentSubmission, PaymentVerificationStatus
 from app.models.entry import Entry, EntryPaymentStatus, EntryStatus
 from app.schemas.tournament import (
@@ -212,10 +212,22 @@ async def create_tournament(
     venue_name_val = payload.venue_name or ""
     venue_addr_val = payload.venue_address or ""
     status_val = payload.status or "OPEN"
+    format_val = (getattr(payload, "format", None) or TournamentFormat.KNOCKOUT.value).strip().upper()
+    if format_val not in {TournamentFormat.KNOCKOUT.value, TournamentFormat.LEAGUE.value}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid tournament format '{payload.format}'. Must be KNOCKOUT or LEAGUE.",
+        )
 
     cat_dicts: List[Dict[str, Any]] = []
     if payload.categories and len(payload.categories) > 0:
         for c in payload.categories:
+            min_age_val = 0 if c.min_individual_age is None else c.min_individual_age
+            if c.max_individual_age is not None and c.max_individual_age < min_age_val:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Category '{c.code}' max_individual_age ({c.max_individual_age}) cannot be less than min_individual_age ({min_age_val}).",
+                )
             cat_dicts.append({
                 "id": uuid.uuid4(),
                 "tournament_id": tourney_id,
@@ -223,10 +235,12 @@ async def create_tournament(
                 "name": c.name,
                 "event_type": c.event_type,
                 "gender_rule": c.gender_rule,
-                "min_individual_age": c.min_individual_age,
+                "min_individual_age": min_age_val,
+                "max_individual_age": c.max_individual_age,
                 "min_combined_age": c.min_combined_age,
                 "entry_fee": c.entry_fee,
                 "draw_size": c.draw_size,
+                "min_entries_required": getattr(c, "min_entries_required", 4) or 4,
                 "prize_tiers": c.prize_tiers,
             })
     elif payload.preset_template == "OPEN_JUNIOR_SENIOR":
@@ -244,9 +258,11 @@ async def create_tournament(
                 "event_type": c_def["event_type"],
                 "gender_rule": c_def["gender_rule"],
                 "min_individual_age": c_def["min_individual_age"],
+                "max_individual_age": c_def.get("max_individual_age"),
                 "min_combined_age": c_def["min_combined_age"],
                 "entry_fee": Decimal(str(c_def["entry_fee"])),
                 "draw_size": c_def["draw_size"],
+                "min_entries_required": 4,
                 "prize_tiers": p_tiers,
             })
     else:  # Default to VETERANS_37 preset
@@ -260,9 +276,11 @@ async def create_tournament(
                 "event_type": c_def["event_type"],
                 "gender_rule": c_def["gender_rule"],
                 "min_individual_age": c_def["min_individual_age"],
+                "max_individual_age": c_def.get("max_individual_age"),
                 "min_combined_age": c_def["min_combined_age"],
                 "entry_fee": Decimal(str(c_def["entry_fee"])),
                 "draw_size": c_def["draw_size"],
+                "min_entries_required": 4,
                 "prize_tiers": generate_prize_tiers(c_def["entry_fee"]),
             })
 
@@ -276,9 +294,11 @@ async def create_tournament(
             event_type=cd["event_type"],
             gender_rule=cd["gender_rule"],
             min_individual_age=cd["min_individual_age"],
+            max_individual_age=cd.get("max_individual_age"),
             min_combined_age=cd["min_combined_age"],
             entry_fee=cd["entry_fee"],
             draw_size=cd["draw_size"],
+            min_entries_required=cd.get("min_entries_required", 4),
             prize_tiers=cd["prize_tiers"],
             entry_count=0,
         )
@@ -304,6 +324,7 @@ async def create_tournament(
         upi_ids=payload.upi_ids,
         max_non_mixed_events=payload.max_non_mixed_events,
         max_mixed_events=payload.max_mixed_events,
+        format=format_val,
         status=status_val,
         created_at=now_utc,
         categories=cat_resps,
@@ -328,6 +349,7 @@ async def create_tournament(
         upi_ids=payload.upi_ids,
         max_non_mixed_events=payload.max_non_mixed_events,
         max_mixed_events=payload.max_mixed_events,
+        format=format_val,
         status=status_val,
         created_at=now_utc,
     )
@@ -340,9 +362,11 @@ async def create_tournament(
             event_type=cd["event_type"],
             gender_rule=cd["gender_rule"],
             min_individual_age=cd["min_individual_age"],
+            max_individual_age=cd.get("max_individual_age"),
             min_combined_age=cd["min_combined_age"],
             entry_fee=cd["entry_fee"],
             draw_size=cd["draw_size"],
+            min_entries_required=cd.get("min_entries_required", 4),
             prize_tiers=cd["prize_tiers"],
         )
         for cd in cat_dicts
@@ -424,6 +448,7 @@ async def clone_tournament(
     cloned_upis = payload.upi_ids or list(source.upi_ids or [])
     cloned_max_non_mixed = source.max_non_mixed_events
     cloned_max_mixed = source.max_mixed_events
+    cloned_format = getattr(source, "format", None) or TournamentFormat.KNOCKOUT.value
 
     # 5. Clone all categories into plain dicts first
     source_categories = getattr(source, "categories", [])
@@ -439,9 +464,11 @@ async def clone_tournament(
                 "event_type": c_def["event_type"],
                 "gender_rule": c_def["gender_rule"],
                 "min_individual_age": c_def["min_individual_age"],
+                "max_individual_age": c_def.get("max_individual_age"),
                 "min_combined_age": c_def["min_combined_age"],
                 "entry_fee": Decimal(str(c_def["entry_fee"])),
                 "draw_size": c_def["draw_size"],
+                "min_entries_required": 4,
                 "prize_tiers": generate_prize_tiers(c_def["entry_fee"]),
             })
     else:
@@ -453,10 +480,12 @@ async def clone_tournament(
                 "name": c.name,
                 "event_type": c.event_type,
                 "gender_rule": c.gender_rule,
-                "min_individual_age": c.min_individual_age,
+                "min_individual_age": c.min_individual_age if c.min_individual_age is not None else 0,
+                "max_individual_age": getattr(c, "max_individual_age", None),
                 "min_combined_age": c.min_combined_age,
                 "entry_fee": c.entry_fee,
                 "draw_size": c.draw_size,
+                "min_entries_required": getattr(c, "min_entries_required", 4) or 4,
                 "prize_tiers": c.prize_tiers,
             })
 
@@ -469,9 +498,11 @@ async def clone_tournament(
             event_type=cd["event_type"],
             gender_rule=cd["gender_rule"],
             min_individual_age=cd["min_individual_age"],
+            max_individual_age=cd.get("max_individual_age"),
             min_combined_age=cd["min_combined_age"],
             entry_fee=cd["entry_fee"],
             draw_size=cd["draw_size"],
+            min_entries_required=cd.get("min_entries_required", 4),
             prize_tiers=cd["prize_tiers"],
             entry_count=0,
         )
@@ -497,6 +528,7 @@ async def clone_tournament(
         upi_ids=cloned_upis,
         max_non_mixed_events=cloned_max_non_mixed,
         max_mixed_events=cloned_max_mixed,
+        format=cloned_format,
         status="OPEN",
         created_at=now_utc,
         categories=cat_resps,
@@ -521,6 +553,7 @@ async def clone_tournament(
         upi_ids=cloned_upis,
         max_non_mixed_events=cloned_max_non_mixed,
         max_mixed_events=cloned_max_mixed,
+        format=cloned_format,
         status="OPEN",
         created_at=now_utc,
     )
@@ -533,9 +566,11 @@ async def clone_tournament(
             event_type=cd["event_type"],
             gender_rule=cd["gender_rule"],
             min_individual_age=cd["min_individual_age"],
+            max_individual_age=cd.get("max_individual_age"),
             min_combined_age=cd["min_combined_age"],
             entry_fee=cd["entry_fee"],
             draw_size=cd["draw_size"],
+            min_entries_required=cd.get("min_entries_required", 4),
             prize_tiers=cd["prize_tiers"],
         )
         for cd in cat_dicts
@@ -659,10 +694,12 @@ async def get_tournament_by_slug(
             name=cat.name,
             event_type=cat.event_type,
             gender_rule=cat.gender_rule,
-            min_individual_age=cat.min_individual_age,
+            min_individual_age=cat.min_individual_age if cat.min_individual_age is not None else 0,
+            max_individual_age=getattr(cat, "max_individual_age", None),
             min_combined_age=cat.min_combined_age,
             entry_fee=cat.entry_fee,
             draw_size=cat.draw_size,
+            min_entries_required=getattr(cat, "min_entries_required", 4) or 4,
             prize_tiers=cat.prize_tiers,
             entry_count=count,
             unlocked_prize_tier=tier_status["unlocked_label"],
@@ -673,7 +710,7 @@ async def get_tournament_by_slug(
 
     # Sort categories: Singles first, then Doubles, then Mixed Doubles
     event_order = {"SINGLES": 1, "DOUBLES": 2, "MIXED_DOUBLES": 3}
-    categories_augmented.sort(key=lambda c: (event_order.get(c.event_type, 4), c.min_individual_age, c.code))
+    categories_augmented.sort(key=lambda c: (event_order.get(c.event_type, 4), c.min_individual_age or 0, c.code))
 
     # Payments count
     payments_stmt = select(func.count(PaymentSubmission.id)).where(PaymentSubmission.tournament_id == tournament.id)
@@ -708,6 +745,7 @@ async def get_tournament_by_slug(
         upi_ids=tournament.upi_ids,
         max_non_mixed_events=tournament.max_non_mixed_events,
         max_mixed_events=tournament.max_mixed_events,
+        format=getattr(tournament, "format", None) or TournamentFormat.KNOCKOUT.value,
         status=tournament.status,
         created_at=tournament.created_at,
         categories=categories_augmented,
@@ -971,6 +1009,7 @@ async def register_for_tournament(
                 cutoff=cutoff,
                 event_type=cat.event_type,
                 min_individual_age=cat.min_individual_age,
+                max_individual_age=getattr(cat, "max_individual_age", None),
                 min_combined_age=cat.min_combined_age,
                 p1_dob=p1_dob,
                 p2_dob=None,
@@ -988,11 +1027,12 @@ async def register_for_tournament(
                 "p2_dob": None,
             }
         elif not item.partner_confirmed:
-            # Partner Not Confirmed: validate only Player 1's min individual age and assign placeholder
+            # Partner Not Confirmed: validate only Player 1's min/max individual age and assign placeholder
             eligible, reason = validate_category_eligibility(
                 cutoff=cutoff,
                 event_type="SINGLES",
                 min_individual_age=cat.min_individual_age,
+                max_individual_age=getattr(cat, "max_individual_age", None),
                 min_combined_age=None,
                 p1_dob=p1_dob,
                 p2_dob=None,
@@ -1020,6 +1060,7 @@ async def register_for_tournament(
                 cutoff=cutoff,
                 event_type=cat.event_type,
                 min_individual_age=cat.min_individual_age,
+                max_individual_age=getattr(cat, "max_individual_age", None),
                 min_combined_age=cat.min_combined_age,
                 p1_dob=p1_dob,
                 p2_dob=p2_dob,
@@ -1399,10 +1440,12 @@ async def get_tournament_admin_dashboard(
                     "name": rc.name,
                     "event_type": rc.event_type,
                     "gender_rule": rc.gender_rule,
-                    "min_individual_age": rc.min_individual_age,
+                    "min_individual_age": rc.min_individual_age if rc.min_individual_age is not None else 0,
+                    "max_individual_age": getattr(rc, "max_individual_age", None),
                     "min_combined_age": getattr(rc, "min_combined_age", None),
                     "entry_fee": float(rc.entry_fee),
                     "draw_size": getattr(rc, "draw_size", 16),
+                    "min_entries_required": getattr(rc, "min_entries_required", 4) or 4,
                 }
 
     # Count entries per category
@@ -1424,15 +1467,17 @@ async def get_tournament_admin_dashboard(
 
     for code, cat_def in categories_dict.items():
         counts = cat_counts_map.get(code, {"confirmed": 0, "pending": 0, "total": 0})
+        confirmed_count = counts["confirmed"]
         total = counts["total"]
+        min_entries_req = int(cat_def.get("min_entries_required") or 4)
 
         draw_size = cat_def.get("draw_size", 16) or 16
         fill_pct = min(100, int((total / max(draw_size, 16)) * 100))
 
-        # Alert Badge logic
-        if total < 4:
+        # Alert Badge logic: flag categories where confirmed entries < min_entries_required
+        if confirmed_count < min_entries_req:
             alert_badge = "RISK"
-            alert_label = "Cancellation Risk (<4 Entries)"
+            alert_label = f"Below Minimum ({confirmed_count}/{min_entries_req} Confirmed)"
             risk_count += 1
         elif total >= 16:
             alert_badge = "TIER_2"
@@ -1444,7 +1489,7 @@ async def get_tournament_admin_dashboard(
             tier_1_count += 1
         else:
             alert_badge = "FORMING"
-            alert_label = f"Draw Forming ({total}/8 for Tier 1)"
+            alert_label = f"Minimum Met ({confirmed_count}/{min_entries_req} Confirmed)"
 
         real_cat = real_cats_by_code.get(code.strip().upper())
         cat_uuid = str(real_cat.id) if (real_cat and getattr(real_cat, "id", None)) else str(uuid.uuid5(uuid.NAMESPACE_DNS, f"category.{code}"))
@@ -1455,10 +1500,12 @@ async def get_tournament_admin_dashboard(
             "event_type": cat_def["event_type"],
             "gender_rule": cat_def["gender_rule"],
             "min_individual_age": cat_def["min_individual_age"],
+            "max_individual_age": cat_def.get("max_individual_age"),
             "min_combined_age": cat_def.get("min_combined_age"),
             "entry_fee": float(cat_def["entry_fee"]),
             "draw_size": draw_size,
-            "confirmed_count": counts["confirmed"],
+            "min_entries_required": min_entries_req,
+            "confirmed_count": confirmed_count,
             "pending_count": counts["pending"],
             "total_count": total,
             "alert_badge": alert_badge,
@@ -1479,6 +1526,7 @@ async def get_tournament_admin_dashboard(
             "start_date": str(tournament.start_date) if tournament else "",
             "end_date": str(tournament.end_date) if tournament else "",
             "age_cutoff_date": str(cutoff),
+            "format": getattr(tournament, "format", None) or TournamentFormat.KNOCKOUT.value if tournament else TournamentFormat.KNOCKOUT.value,
             "status": tournament.status if tournament else "OPEN",
             "max_non_mixed_events": tournament.max_non_mixed_events if tournament else 3,
             "max_mixed_events": tournament.max_mixed_events if tournament else 1,

@@ -4,7 +4,9 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { INDIAN_STATES, getSuggestedCitiesForState } from '@/lib/indianLocations';
-import { Lock, UserPlus, X, AlertCircle, Shield, Sparkles, User } from 'lucide-react';
+import { Lock, UserPlus, X, Shield, User } from 'lucide-react';
+import InlineAlert from '@/components/InlineAlert';
+import { formatFriendlyError } from '@/lib/utils';
 
 export default function AuthModal() {
   const router = useRouter();
@@ -12,19 +14,16 @@ export default function AuthModal() {
 
   const [roleTab, setRoleTab] = useState<'player' | 'organizer'>('player');
 
-  // Login form state
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Register shared state
   const [regFullName, setRegFullName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
-  // Player-specific signup state
   const [regDob, setRegDob] = useState('1988-06-15');
   const [regGender, setRegGender] = useState<'MALE' | 'FEMALE'>('MALE');
   const [regState, setRegState] = useState('Haryana');
@@ -50,13 +49,9 @@ export default function AuthModal() {
     setLoginLoading(true);
     try {
       const authUser = await login(loginEmail.trim(), loginPassword, roleTab);
-      if (authUser.role === 'player') {
-        router.push('/player/dashboard');
-      } else {
-        router.push('/admin');
-      }
+      router.push(authUser.role === 'player' ? '/player/dashboard' : '/admin');
     } catch (err: any) {
-      setLoginError(err.message || 'Login failed. Please check credentials.');
+      setLoginError(formatFriendlyError(err, 'Invalid email or password.'));
     } finally {
       setLoginLoading(false);
     }
@@ -83,79 +78,77 @@ export default function AuthModal() {
             }
           : {}),
       });
-      if (authUser.role === 'player') {
-        router.push('/player/dashboard');
-      } else {
-        router.push('/admin');
-      }
+      router.push(authUser.role === 'player' ? '/player/dashboard' : '/admin');
     } catch (err: any) {
-      setRegError(err.message || 'Registration failed. Please try again.');
+      setRegError(formatFriendlyError(err, 'Registration failed. Please check your details.'));
     } finally {
       setRegLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn overflow-y-auto">
-      <div className="relative w-full max-w-md p-6 sm:p-7 rounded-3xl bg-slate-900 border border-slate-800 shadow-2xl space-y-4 my-6">
-        {/* Modal Top Bar */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto">
+      <div className="relative w-full max-w-md p-5 sm:p-6 rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl space-y-4 my-6">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center text-slate-950 shadow-md">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               {roleTab === 'player' ? <User className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">ShuttlePro Account</h3>
-              <p className="text-[10px] text-slate-400">
-                {roleTab === 'player' ? 'Player Profile & Match Hub' : 'Tournament Organizer Portal'}
+              <h3 className="text-base font-bold text-white">
+                {showModal === 'login' ? 'Sign In' : 'Create Account'}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {roleTab === 'player' ? 'Player account' : 'Organizer account'}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={closeAuthModal}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            aria-label="Close modal"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Role Toggle Tab: Player vs Organizer */}
-        <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold">
+        {/* Role Switcher */}
+        <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold">
           <button
             type="button"
             onClick={() => handleRoleSwitch('player')}
-            className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
               roleTab === 'player'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <User className="w-3.5 h-3.5" />
-            I am a Player
+            Player
           </button>
           <button
             type="button"
             onClick={() => handleRoleSwitch('organizer')}
-            className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
               roleTab === 'organizer'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <Shield className="w-3.5 h-3.5" />
-            I am an Organizer
+            Organizer
           </button>
         </div>
 
-        {/* Mode Switcher: Sign In vs Sign Up */}
-        <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold">
+        {/* Sign In / Sign Up Switcher */}
+        <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold">
           <button
             type="button"
             onClick={openLoginModal}
-            className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
               showModal === 'login'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -165,9 +158,9 @@ export default function AuthModal() {
           <button
             type="button"
             onClick={openSignupModal}
-            className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
               showModal === 'signup'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -176,13 +169,10 @@ export default function AuthModal() {
           </button>
         </div>
 
-        {/* ----------------- SIGN IN FORM ----------------- */}
-        {showModal === 'login' && (
+        {showModal === 'login' ? (
           <form onSubmit={handleLoginSubmit} className="space-y-3.5">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                {roleTab === 'player' ? 'Player Email' : 'Organizer / Admin Email'}
-              </label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Email</label>
               <input
                 type="email"
                 required
@@ -194,9 +184,7 @@ export default function AuthModal() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Password
-              </label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Password</label>
               <input
                 type="password"
                 required
@@ -207,44 +195,34 @@ export default function AuthModal() {
               />
             </div>
 
-            {loginError && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{loginError}</span>
-              </div>
-            )}
+            {loginError && <InlineAlert variant="error">{loginError}</InlineAlert>}
 
             <button
               type="submit"
               disabled={loginLoading}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs uppercase tracking-wider transition shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition disabled:opacity-60"
             >
-              {loginLoading ? 'Authenticating...' : `Sign In as ${roleTab === 'player' ? 'Player' : 'Organizer'}`}
+              {loginLoading ? 'Signing in...' : `Sign In as ${roleTab === 'player' ? 'Player' : 'Organizer'}`}
             </button>
           </form>
-        )}
-
-        {/* ----------------- SIGN UP FORM ----------------- */}
-        {showModal === 'signup' && (
+        ) : (
           <form onSubmit={handleRegisterSubmit} className="space-y-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                {roleTab === 'player' ? 'Player Full Name *' : 'Full Name / Academy *'}
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                {roleTab === 'player' ? 'Full Name *' : 'Organizer / Club Name *'}
               </label>
               <input
                 type="text"
                 required
                 value={regFullName}
                 onChange={(e) => setRegFullName(e.target.value)}
-                placeholder={roleTab === 'player' ? 'e.g. Vikram Sharma' : 'e.g. Apex Badminton Club'}
+                placeholder={roleTab === 'player' ? 'Vikram Sharma' : 'Apex Badminton Club'}
                 className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Email Address *
-              </label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Email *</label>
               <input
                 type="email"
                 required
@@ -255,11 +233,9 @@ export default function AuthModal() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Phone Number *
-                </label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Phone *</label>
                 <input
                   type="tel"
                   required
@@ -269,11 +245,8 @@ export default function AuthModal() {
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-emerald-500"
                 />
               </div>
-
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Password *
-                </label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">Password *</label>
                 <input
                   type="password"
                   required
@@ -287,11 +260,9 @@ export default function AuthModal() {
 
             {roleTab === 'player' && (
               <>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                      Date of Birth *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Date of Birth *</label>
                     <input
                       type="date"
                       required
@@ -301,9 +272,7 @@ export default function AuthModal() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                      Gender *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Gender *</label>
                     <select
                       value={regGender}
                       onChange={(e) => setRegGender(e.target.value as 'MALE' | 'FEMALE')}
@@ -315,11 +284,9 @@ export default function AuthModal() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                      State / UT *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">State *</label>
                     <select
                       required
                       value={regState}
@@ -334,16 +301,14 @@ export default function AuthModal() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                      City *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">City *</label>
                     <input
                       type="text"
                       required
                       list="modal-player-cities"
                       value={regCity}
                       onChange={(e) => setRegCity(e.target.value)}
-                      placeholder="e.g. Gurgaon"
+                      placeholder="Gurgaon"
                       className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-emerald-500"
                     />
                     <datalist id="modal-player-cities">
@@ -355,8 +320,8 @@ export default function AuthModal() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                    Club / Academy Name
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Club / Academy (Optional)
                   </label>
                   <input
                     type="text"
@@ -369,20 +334,15 @@ export default function AuthModal() {
               </>
             )}
 
-            {regError && (
-              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{regError}</span>
-              </div>
-            )}
+            {regError && <InlineAlert variant="error">{regError}</InlineAlert>}
 
             <button
               type="submit"
               disabled={regLoading}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs uppercase tracking-wider transition shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition disabled:opacity-60"
             >
               {regLoading
-                ? 'Creating Account...'
+                ? 'Creating account...'
                 : roleTab === 'player'
                 ? 'Create Player Account'
                 : 'Create Organizer Account'}

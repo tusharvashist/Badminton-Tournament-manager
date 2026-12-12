@@ -12,9 +12,10 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AdminPaymentQueueItem, bulkApproveEntries, reviewPayment } from '@/lib/api';
+import InlineAlert from '@/components/InlineAlert';
+import { formatFriendlyError } from '@/lib/utils';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
 
 function resolveMediaUrl(url?: string | null): string {
   if (!url) return '';
@@ -33,7 +34,7 @@ interface ReviewPaymentModalProps {
 const QUICK_REASONS = [
   'Partial payment — fee received only for selected categories',
   'UTR not matching bank statement',
-  'Unclear / cropped payment screenshot',
+  'Unclear or cropped payment screenshot',
 ];
 
 export default function ReviewPaymentModal({
@@ -81,11 +82,11 @@ export default function ReviewPaymentModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (entries.length === 0) {
-      setError('No category entries are linked to this payment submission.');
+      setError('No category entries linked to this payment.');
       return;
     }
     if (rejectedEntries.length > 0 && !comment.trim()) {
-      setError('Please enter an organizer comment explaining why the rejected category payment is incomplete.');
+      setError('Add a brief comment explaining why payment is rejected.');
       return;
     }
 
@@ -100,15 +101,15 @@ export default function ReviewPaymentModal({
 
       const summaryText =
         rejectedEntries.length === 0
-          ? `Approved all ${approvedEntries.length} category entries for ${payment.primary_player_name}.`
+          ? `Approved ${approvedEntries.length} entries for ${payment.primary_player_name}.`
           : approvedEntries.length === 0
-          ? `Marked ${rejectedEntries.length} entries as Payment Pending (registration preserved) with comment.`
-          : `Partially approved ${approvedEntries.length} entries and marked ${rejectedEntries.length} as Payment Pending.`;
+          ? `Marked ${rejectedEntries.length} entries as Payment Pending.`
+          : `Approved ${approvedEntries.length} and marked ${rejectedEntries.length} as Payment Pending.`;
 
       await onReviewed(summaryText);
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Failed to save payment review');
+      setError(formatFriendlyError(err, 'Could not save payment review.'));
     } finally {
       setSubmitting(false);
     }
@@ -124,10 +125,10 @@ export default function ReviewPaymentModal({
         rejected_entry_ids: [],
         comment: null,
       });
-      await onReviewed(`Approved all category entries for ${payment.primary_player_name}.`);
+      await onReviewed(`Approved all entries for ${payment.primary_player_name}.`);
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Failed to approve all entries');
+      setError(formatFriendlyError(err, 'Could not approve all entries.'));
     } finally {
       setSubmitting(false);
     }
@@ -139,76 +140,69 @@ export default function ReviewPaymentModal({
     setError(null);
     try {
       await bulkApproveEntries(approvedEntries.map((x) => x.id));
-      await onReviewed(`Approved ${approvedEntries.length} selected category entries.`);
+      await onReviewed(`Approved ${approvedEntries.length} selected entries.`);
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Failed to approve selected entries');
+      setError(formatFriendlyError(err, 'Could not approve selected entries.'));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
-      <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl">
-        <div className="sticky top-0 z-10 px-6 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl">
+        <div className="sticky top-0 z-10 px-5 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800 flex items-center justify-between">
           <div>
-            <h3 className="text-base font-black text-white">Review Bundled Category Payment</h3>
+            <h3 className="text-base font-bold text-white">Review Payment</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              {payment.primary_player_name} ({payment.primary_phone}) &bull; UTR:{' '}
-              <span className="font-mono text-emerald-300 font-bold">{payment.utr_number}</span>
+              {payment.primary_player_name} ({payment.primary_phone}) • UTR:{' '}
+              <span className="font-mono text-emerald-300 font-semibold">{payment.utr_number}</span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close modal"
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {error && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-4 py-3 text-xs font-semibold text-rose-300 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
+        <form onSubmit={handleSubmit} className="p-5 space-y-5">
+          {error && <InlineAlert variant="error">{error}</InlineAlert>}
 
-          {/* Receipt Preview Bar */}
           {receiptUrl && (
             <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-300">Uploaded Payment Receipt</span>
+                <span className="font-semibold text-slate-300">Payment Receipt</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setZoomReceipt((z) => !z)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium"
                   >
                     {zoomReceipt ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
-                    {zoomReceipt ? 'Shrink' : 'Expand'}
+                    {zoomReceipt ? 'Fit' : 'Zoom'}
                   </button>
                   <a
                     href={receiptUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 font-semibold"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-emerald-300 font-medium"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    Full Tab
+                    Open
                   </a>
                 </div>
               </div>
-              <div className="flex justify-center bg-slate-900 rounded-lg p-2 overflow-auto max-h-80">
+              <div className="flex justify-center bg-slate-900 rounded-lg p-2 overflow-auto max-h-72">
                 {imgError ? (
-                  <div className="py-8 px-4 text-center space-y-1.5 text-xs text-slate-400">
+                  <div className="py-6 px-4 text-center space-y-1 text-xs text-slate-400">
                     <AlertCircle className="w-6 h-6 text-amber-400 mx-auto" />
-                    <div className="font-semibold text-slate-300">Receipt image unavailable in storage</div>
-                    <div className="text-[11px] text-slate-500">
-                      This receipt URL could not be loaded (file missing or bucket unreachable).
-                    </div>
+                    <div className="font-semibold text-slate-300">Receipt unavailable</div>
+                    <div className="text-[11px] text-slate-500">Verify using the UTR reference above.</div>
                   </div>
                 ) : (
                   <img
@@ -225,26 +219,26 @@ export default function ReviewPaymentModal({
             </div>
           )}
 
-          {/* Per-Category Entries Checklist */}
-          <div className="space-y-3">
+          {/* Category Entries */}
+          <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Bundled Category Entries ({entries.length})
-              </div>
+              <span className="text-xs font-bold text-slate-300">
+                Category Entries ({entries.length})
+              </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleToggleAll('APPROVE')}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[11px] font-bold text-emerald-300"
+                  className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-semibold text-emerald-300"
                 >
-                  Approve All
+                  Select All Approve
                 </button>
                 <button
                   type="button"
                   onClick={() => handleToggleAll('REJECT')}
-                  className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[11px] font-bold text-rose-300"
+                  className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300"
                 >
-                  Reject All
+                  Select All Reject
                 </button>
               </div>
             </div>
@@ -257,36 +251,31 @@ export default function ReviewPaymentModal({
                     key={entry.id}
                     className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-emerald-300 font-black text-xs">
+                        <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-emerald-300 font-bold text-xs">
                           {entry.category_code}
                         </span>
-                        <span className="text-sm font-bold text-white truncate">
+                        <span className="text-sm font-semibold text-white truncate">
                           {entry.category_name}
                         </span>
-                        <span className="text-xs font-black text-amber-300">
+                        <span className="text-xs font-bold text-amber-300">
                           ₹{Number(entry.entry_fee || 0).toLocaleString('en-IN')}
                         </span>
                       </div>
                       <div className="text-xs text-slate-400">
-                        Player: <span className="text-slate-200">{entry.player1_name}</span>
-                        {entry.player2_name ? (
-                          <>
-                            {' '}
-                            &amp; <span className="text-slate-200">{entry.player2_name}</span>
-                          </>
-                        ) : null}
+                        {entry.player1_name}
+                        {entry.player2_name ? ` & ${entry.player2_name}` : ''}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => setDecisions((prev) => ({ ...prev, [entry.id]: 'APPROVE' }))}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                        className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
                           choice === 'APPROVE'
-                            ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
+                            ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold'
                             : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
                         }`}
                       >
@@ -296,9 +285,9 @@ export default function ReviewPaymentModal({
                       <button
                         type="button"
                         onClick={() => setDecisions((prev) => ({ ...prev, [entry.id]: 'REJECT' }))}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                        className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
                           choice === 'REJECT'
-                            ? 'bg-rose-500 text-white border-rose-400 shadow-sm'
+                            ? 'bg-rose-500 text-white border-rose-400 font-bold'
                             : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
                         }`}
                       >
@@ -312,41 +301,38 @@ export default function ReviewPaymentModal({
             </div>
           </div>
 
-          {/* Expected vs Approved Financial Summary */}
-          <div className="grid grid-cols-3 gap-3">
+          {/* Summary Strip */}
+          <div className="grid grid-cols-3 gap-2.5">
             <div className="rounded-xl bg-slate-950 border border-slate-800 p-3">
-              <div className="text-[11px] font-semibold text-slate-400">Expected UTR Total</div>
-              <div className="mt-1 text-base font-black text-white flex items-center gap-1">
+              <div className="text-[11px] text-slate-400">Expected</div>
+              <div className="mt-0.5 text-sm sm:text-base font-bold text-white flex items-center gap-1">
                 <IndianRupee className="w-3.5 h-3.5 text-slate-400" />
                 {Number(payment.expected_amount || 0).toLocaleString('en-IN')}
               </div>
             </div>
             <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-3">
-              <div className="text-[11px] font-semibold text-emerald-300">Approved Now</div>
-              <div className="mt-1 text-base font-black text-emerald-300">
-                ₹{approvedTotal.toLocaleString('en-IN')}{' '}
-                <span className="text-xs font-semibold">({approvedEntries.length})</span>
+              <div className="text-[11px] text-emerald-300">Approved</div>
+              <div className="mt-0.5 text-sm sm:text-base font-bold text-emerald-300">
+                ₹{approvedTotal.toLocaleString('en-IN')} ({approvedEntries.length})
               </div>
             </div>
             <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 p-3">
-              <div className="text-[11px] font-semibold text-rose-300">Marked Payment Pending</div>
-              <div className="mt-1 text-base font-black text-rose-300">
-                ₹{rejectedTotal.toLocaleString('en-IN')}{' '}
-                <span className="text-xs font-semibold">({rejectedEntries.length})</span>
+              <div className="text-[11px] text-rose-300">Pending Retry</div>
+              <div className="mt-0.5 text-sm sm:text-base font-bold text-rose-300">
+                ₹{rejectedTotal.toLocaleString('en-IN')} ({rejectedEntries.length})
               </div>
             </div>
           </div>
 
-          {/* Organizer Comment */}
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-300">
-              Organizer Comment {rejectedEntries.length > 0 ? '(Required for Rejected Categories)' : '(Optional)'}
+            <label className="block text-xs font-semibold text-slate-300">
+              Organizer Comment {rejectedEntries.length > 0 ? '(Required)' : '(Optional)'}
             </label>
             <textarea
               rows={2}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="e.g., Received ₹1000 only — please submit UTR for the remaining category"
+              placeholder="e.g., Received partial amount — remaining category fee pending"
               className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
             />
             {rejectedEntries.length > 0 && (
@@ -366,10 +352,9 @@ export default function ReviewPaymentModal({
           </div>
 
           {rejectedEntries.length > 0 && (
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 text-xs text-amber-200">
-              Rejected category entries stay <strong>REGISTERED</strong> (not cancelled/deleted) with status{' '}
-              <strong>Payment Pending</strong>, allowing the player to submit a corrected UTR from their dashboard.
-            </div>
+            <InlineAlert variant="warning">
+              Rejected entries stay active as <strong>Payment Pending</strong> so the player can submit a new UTR.
+            </InlineAlert>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
@@ -379,7 +364,7 @@ export default function ReviewPaymentModal({
                   type="button"
                   disabled={submitting}
                   onClick={handleApproveSelectedNow}
-                  className="px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-bold disabled:opacity-60"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-semibold disabled:opacity-60"
                 >
                   Approve Selected ({approvedEntries.length})
                 </button>
@@ -388,25 +373,25 @@ export default function ReviewPaymentModal({
                 type="button"
                 disabled={submitting}
                 onClick={handleApproveAllNow}
-                className="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-black disabled:opacity-60"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold disabled:opacity-60"
               >
-                ✓ Approve All
+                Approve All
               </button>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black disabled:opacity-60"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-60"
               >
-                {submitting ? 'Saving Review...' : 'Confirm Payment Review'}
+                {submitting ? 'Saving...' : 'Save Review'}
               </button>
             </div>
           </div>

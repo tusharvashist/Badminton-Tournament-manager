@@ -84,7 +84,8 @@ class PlayerRegistrationItem(BaseModel):
     player2_dob: Optional[str] = None
     player1_dob: Optional[str] = None
     tournament_age_cutoff_date: Optional[str] = None
-    min_individual_age: int = 0
+    min_individual_age: Optional[int] = 0
+    max_individual_age: Optional[int] = None
     min_combined_age: Optional[int] = None
     club_or_pool_group: Optional[str] = None
     seed_rank: Optional[int] = None

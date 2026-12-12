@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
   ExternalLink,
   ImagePlus,
   QrCode,
@@ -15,6 +14,8 @@ import {
   fetchTournamentQrCode,
   resubmitMultiEntryPayment,
 } from '@/lib/api';
+import InlineAlert from '@/components/InlineAlert';
+import { formatFriendlyError } from '@/lib/utils';
 
 export interface RetryPaymentModalContext {
   tournamentTitle: string;
@@ -114,12 +115,12 @@ export default function ResubmitPaymentModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selectedIds.length === 0) {
-      setError('Select at least one pending category to pay for.');
+      setError('Select at least one pending category.');
       return;
     }
     const cleanUtr = utrNumber.trim();
     if (cleanUtr.length < 6) {
-      setError('Please enter a valid 6-64 character UTR / UPI transaction reference.');
+      setError('Enter a valid UTR / transaction reference (6+ characters).');
       return;
     }
 
@@ -140,37 +141,32 @@ export default function ResubmitPaymentModal({
       });
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Failed to submit payment UTR');
+      setError(formatFriendlyError(err, 'Could not submit UTR.'));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
       <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl">
         <div className="sticky top-0 z-10 px-5 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800 flex items-center justify-between">
           <div>
-            <h3 className="text-base font-black text-white">Retry Payment / Submit New UTR</h3>
+            <h3 className="text-base font-bold text-white">Retry Payment / Submit New UTR</h3>
             <p className="text-xs text-slate-400 mt-0.5">{context.tournamentTitle}</p>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-white p-1">
+          <button type="button" onClick={onClose} aria-label="Close modal" className="text-slate-400 hover:text-white p-1">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {error && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs font-semibold text-rose-300">
-              {error}
-            </div>
-          )}
+          {error && <InlineAlert variant="error">{error}</InlineAlert>}
 
-          {/* Category Checkboxes */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-slate-300">
-                Select Rejected / Pending Categories ({selectedIds.length} selected)
+              <span className="font-semibold text-slate-300">
+                Categories to pay ({selectedIds.length} selected)
               </span>
               {context.pendingEntries.length > 1 && (
                 <button
@@ -182,7 +178,7 @@ export default function ResubmitPaymentModal({
                         : context.pendingEntries.map((e) => e.entry_id)
                     )
                   }
-                  className="text-emerald-400 hover:underline font-bold"
+                  className="text-emerald-400 hover:underline font-semibold"
                 >
                   {selectedIds.length === context.pendingEntries.length ? 'Clear All' : 'Select All'}
                 </button>
@@ -209,15 +205,15 @@ export default function ResubmitPaymentModal({
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 text-[10px] font-mono font-bold">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 text-[11px] font-mono font-bold">
                             {item.category_code}
                           </span>
-                          <span className="text-xs font-bold text-white truncate">
+                          <span className="text-xs font-semibold text-white truncate">
                             {item.category_name}
                           </span>
                         </div>
-                        <span className="text-xs font-black text-amber-300 shrink-0">
+                        <span className="text-xs font-bold text-amber-300 shrink-0">
                           ₹{Number(item.entry_fee || 0).toLocaleString('en-IN')}
                         </span>
                       </div>
@@ -234,13 +230,10 @@ export default function ResubmitPaymentModal({
             </div>
           </div>
 
-          {/* Dynamic Total & UPI QR Code */}
           <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 flex flex-col sm:flex-row items-center gap-4">
             <div className="shrink-0 w-28 h-28 rounded-xl bg-white p-1.5 flex items-center justify-center">
               {qrLoading ? (
-                <div className="text-[10px] text-slate-600 font-semibold text-center">
-                  Generating QR...
-                </div>
+                <div className="text-[11px] text-slate-600 font-semibold text-center">Loading QR...</div>
               ) : qrData?.qr_code_data_uri ? (
                 <img
                   src={qrData.qr_code_data_uri}
@@ -252,22 +245,20 @@ export default function ResubmitPaymentModal({
               )}
             </div>
 
-            <div className="flex-1 text-center sm:text-left space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Pay Exact Amount via UPI
-              </div>
-              <div className="text-2xl font-black text-emerald-400">
+            <div className="flex-1 text-center sm:text-left space-y-1">
+              <div className="text-xs font-semibold text-slate-400">Amount Payable</div>
+              <div className="text-2xl font-extrabold text-emerald-400">
                 ₹{totalAmount.toLocaleString('en-IN')}
               </div>
               {qrData?.upi_id && (
                 <div className="text-xs font-mono text-slate-300">
-                  UPI ID: <span className="text-white font-bold">{qrData.upi_id}</span>
+                  UPI: <span className="text-white font-semibold">{qrData.upi_id}</span>
                 </div>
               )}
               {qrData?.upi_link && (
                 <a
                   href={qrData.upi_link}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-400 hover:underline pt-0.5"
                 >
                   Open UPI App <ExternalLink className="w-3 h-3" />
                 </a>
@@ -275,9 +266,9 @@ export default function ResubmitPaymentModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-300">
-              New 12-Digit UTR / UPI Reference Number *
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-300">
+              12-Digit UTR / Reference Number *
             </label>
             <input
               type="text"
@@ -285,22 +276,22 @@ export default function ResubmitPaymentModal({
               value={utrNumber}
               onChange={(e) => setUtrNumber(e.target.value)}
               placeholder="e.g., 432198765432"
-              className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+              className="w-full min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-300">
-              Upload Fresh Payment Screenshot (Optional)
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-300">
+              Payment Screenshot (Optional)
             </label>
-            <label className="flex items-center justify-between gap-3 rounded-xl bg-slate-950 border border-dashed border-slate-700 hover:border-emerald-500/60 px-3.5 py-3 cursor-pointer transition">
+            <label className="min-h-[44px] flex items-center justify-between gap-3 rounded-xl bg-slate-950 border border-dashed border-slate-700 hover:border-emerald-500/60 px-3.5 py-2.5 cursor-pointer transition">
               <div className="flex items-center gap-2.5 min-w-0">
                 <ImagePlus className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span className="text-xs text-slate-300 truncate">
-                  {screenshotFile ? screenshotFile.name : 'Choose JPG, PNG, or WEBP receipt'}
+                  {screenshotFile ? screenshotFile.name : 'Choose JPG, PNG, or WEBP'}
                 </span>
               </div>
-              <span className="text-[11px] font-bold text-emerald-400 shrink-0">Browse</span>
+              <span className="text-xs font-semibold text-emerald-400 shrink-0">Browse</span>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
@@ -310,26 +301,22 @@ export default function ResubmitPaymentModal({
             </label>
           </div>
 
-          <div className="rounded-xl bg-sky-500/10 border border-sky-500/25 px-3 py-2 text-[11px] text-sky-200 flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-            <span>
-              Submitting this UTR updates selected categories to{' '}
-              <strong>Payment Done (Under Review)</strong> for organizer confirmation.
-            </span>
-          </div>
+          <InlineAlert variant="info">
+            Submitted categories move to <strong>Payment Done (Under Review)</strong> for organizer verification.
+          </InlineAlert>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting || selectedIds.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black disabled:opacity-60"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-60"
             >
               <UploadCloud className="w-3.5 h-3.5" />
               {submitting

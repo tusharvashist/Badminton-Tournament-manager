@@ -8,35 +8,25 @@ import {
   Calendar,
   MapPin,
   Clock,
-  Shield,
   CreditCard,
-  QrCode,
   CheckCircle2,
   AlertTriangle,
   ArrowLeft,
   X,
-  ChevronRight,
   Info,
-  Users,
   User,
-  Sparkles,
-  Flame,
   Check,
   Upload,
   ChevronDown,
   ChevronUp,
-  FileCheck,
   ExternalLink,
   Smartphone,
   Layers,
   Copy,
   HelpCircle,
-  Tag,
-  Share2,
   Printer,
-  Download,
   MessageCircle,
-  Compass
+  Compass,
 } from 'lucide-react';
 import {
   fetchTournamentBySlug,
@@ -46,33 +36,31 @@ import {
   Tournament,
   Category,
   RegistrationCategoryItem,
-  RegistrationSuccessResponse
+  RegistrationSuccessResponse,
 } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import DoublesPartnerCard, { DoublesPartnerDraft } from '@/components/DoublesPartnerCard';
-import { formatDate, formatCurrency } from '@/lib/utils';
+import { formatDate, formatCurrency, formatFriendlyError } from '@/lib/utils';
+import { TournamentStatusBadge, StatusBadge } from '@/components/StatusBadge';
+import InlineAlert from '@/components/InlineAlert';
+import LoadingState from '@/components/LoadingState';
 
-// FAQs Data
 const FAQ_ITEMS = [
   {
-    q: 'How is the age cutoff calculated for veteran categories?',
-    a: 'Your age is calculated as of 31st December 2026. For example, if you were born in 1991, you turn 35 during 2026 and are fully eligible for 35+ categories.',
+    q: 'How is the age cutoff calculated?',
+    a: 'Your eligibility age is calculated on the tournament age cutoff date shown above.',
   },
   {
-    q: 'How many categories can a single player register for?',
-    a: 'Each player can register for a maximum of 3 Non-Mixed categories (Singles + Doubles) and a maximum of 1 Mixed Doubles category across the tournament.',
+    q: 'How many categories can I enter?',
+    a: 'Category limits are shown on the tournament summary (typically up to 3 non-mixed events and 1 mixed event).',
   },
   {
-    q: 'What is the minimum age rule for Combined Doubles (e.g., MD80+, MD90+)?',
-    a: 'In combined doubles, the sum of both partners ages must meet or exceed the category number (e.g., 80 years), AND each individual partner must be at least 35 years old.',
+    q: 'How do combined-age doubles categories work?',
+    a: 'Both partners must meet the minimum individual age, and the sum of their ages must meet the category total (e.g., 80+).',
   },
   {
-    q: 'What tournament shuttles and facilities are provided?',
-    a: 'Official Yonex AS-2 tournament feather shuttles will be used across all 12 wooden courts. Players receive complimentary lunch and energy drinks.',
-  },
-  {
-    q: 'Is there any platform or gateway fee on UPI checkout?',
-    a: 'No! There is 0% platform fee. You make a direct zero-fee payment directly to the organizers verified UPI IDs.',
+    q: 'Are there any gateway fees on UPI payments?',
+    a: 'No. Payments go directly to the organizer UPI ID with 0% platform fee.',
   },
 ];
 
@@ -80,7 +68,7 @@ export default function TournamentStorefrontPage() {
   const params = useParams();
   const router = useRouter();
   const rawSlug = params?.slug;
-  const slug = Array.isArray(rawSlug) ? rawSlug[0] : (rawSlug || '');
+  const slug = Array.isArray(rawSlug) ? rawSlug[0] : rawSlug || '';
   const { user: authUser, token: authToken, isPlayer, updateAuthUser } = useAuth();
   const [useGuestMode, setUseGuestMode] = useState(false);
 
@@ -90,19 +78,10 @@ export default function TournamentStorefrontPage() {
   const [notFoundError, setNotFoundError] = useState(false);
   const [reloadSeq, setReloadSeq] = useState(0);
 
-  // Countdown timer state
-  const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number }>({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-  });
-
-  // Open FAQ accordion index
+  const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-
-  // Active Category Tab
   const [activeTab, setActiveTab] = useState<'ALL' | 'MS' | 'WS' | 'MD' | 'WD' | 'XD'>('ALL');
+  const [categoryNotice, setCategoryNotice] = useState<string | null>(null);
 
   // Step 1: Primary Player Details
   const [p1Name, setP1Name] = useState('');
@@ -112,7 +91,7 @@ export default function TournamentStorefrontPage() {
   const [p1Gender, setP1Gender] = useState<'MALE' | 'FEMALE'>('MALE');
   const [clubGroup, setClubGroup] = useState('');
 
-  // Selected Categories map: categoryId -> independent per-category partner draft
+  // Step 2: Selected Categories
   const [selectedCats, setSelectedCats] = useState<Record<string, DoublesPartnerDraft>>({});
 
   // Step 3: Payment details
@@ -122,41 +101,37 @@ export default function TournamentStorefrontPage() {
   const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
 
-  // Submission state
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successResult, setSuccessResult] = useState<RegistrationSuccessResponse | null>(null);
   const [passCopiedToast, setPassCopiedToast] = useState<string | null>(null);
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const hasPrefilledRef = useRef(false);
+
   const handleShareWhatsApp = () => {
     if (!successResult) return;
     const catList = successResult.registered_categories.map((c) => c.category_code).join(', ');
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const shareText = `🏸 I just registered for the *${tournament?.title || 'Badminton Championship'}*!\n\n📋 Categories: ${catList}\n📍 Venue: ${tournament?.venue || 'Badminton Arena'}\n📅 Cutoff Date: ${tournament?.age_cutoff_date}\n\nJoin me on court & register your team now:\n👉 ${origin}/t/${slug}`;
-    const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
-    window.open(url, '_blank');
+    const shareText = `I just registered for ${tournament?.title || 'Badminton Championship'}!\nCategories: ${catList}\nVenue: ${tournament?.venue || 'Arena'}\nRegister here: ${origin}/t/${slug}`;
+    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`, '_blank');
   };
 
   const handleCopyInviteText = () => {
     if (!successResult) return;
     const catList = successResult.registered_categories.map((c) => c.category_code).join(', ');
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const shareText = `🏸 I just registered for the *${tournament?.title || 'Badminton Championship'}*!\n\n📋 Categories: ${catList}\n📍 Venue: ${tournament?.venue || 'Badminton Arena'}\n📅 Cutoff Date: ${tournament?.age_cutoff_date}\n\nJoin me on court & register your team now:\n👉 ${origin}/t/${slug}`;
+    const shareText = `I just registered for ${tournament?.title || 'Badminton Championship'}!\nCategories: ${catList}\nVenue: ${tournament?.venue || 'Arena'}\nRegister here: ${origin}/t/${slug}`;
     navigator.clipboard.writeText(shareText);
-    setPassCopiedToast('✓ WhatsApp invite message copied to clipboard!');
+    setPassCopiedToast('Invite text copied.');
     setTimeout(() => setPassCopiedToast(null), 3000);
   };
 
   const handlePrintPass = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
-    }
+    if (typeof window !== 'undefined') window.print();
   };
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const hasPrefilledRef = useRef(false);
-
-  // 1. Fetch tournament details immediately once slug is defined (independent of player auth)
+  // Fetch tournament details immediately once slug is defined
   useEffect(() => {
     if (!slug) {
       setLoading(false);
@@ -181,11 +156,9 @@ export default function TournamentStorefrontPage() {
         if (cancelled) return;
         console.error('Failed to load tournament:', err);
         setNotFoundError(err?.status === 404);
-        setError(err.message || 'Could not load tournament details.');
+        setError(formatFriendlyError(err, 'Could not load tournament details.'));
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     }
     load();
@@ -194,7 +167,7 @@ export default function TournamentStorefrontPage() {
     };
   }, [slug, reloadSeq]);
 
-  // 1b. Pre-fill Step 1 fields once per mount when a player token is present (no object/function deps)
+  // Pre-fill Step 1 fields once per mount when a player token is present
   useEffect(() => {
     if (!authToken || hasPrefilledRef.current) return;
     const storedRole = typeof window !== 'undefined' ? localStorage.getItem('shuttlepro_role') : null;
@@ -246,7 +219,7 @@ export default function TournamentStorefrontPage() {
           club_name: res.player.club_name,
         });
       } catch {
-        // Player profile prefill failures must never block the tournament storefront
+        // Ignore profile prefill failures so storefront remains usable
       }
     })();
 
@@ -259,22 +232,18 @@ export default function TournamentStorefrontPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken]);
 
-  // 2. Countdown Timer
   useEffect(() => {
     const deadline = tournament?.registration_deadline;
     if (!deadline) return;
 
     function updateCountdown() {
-      const target = new Date(deadline as string).getTime();
-      const now = new Date().getTime();
-      const diff = Math.max(0, target - now);
-
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-      setTimeLeft({ days, hours, minutes, seconds });
+      const diff = Math.max(0, new Date(deadline as string).getTime() - Date.now());
+      setTimeLeft({
+        days: Math.floor(diff / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
+        minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
+        seconds: Math.floor((diff % (1000 * 60)) / 1000),
+      });
     }
 
     updateCountdown();
@@ -282,13 +251,11 @@ export default function TournamentStorefrontPage() {
     return () => clearInterval(interval);
   }, [tournament]);
 
-  // Player 1 Age calculated against age_cutoff_date
   const p1Age = useMemo(() => {
     if (!tournament?.age_cutoff_date || !p1Dob) return 0;
     return calculateAgeOnCutoff(p1Dob, tournament.age_cutoff_date);
   }, [p1Dob, tournament]);
 
-  // Filter Categories by Tab
   const filteredCategories = useMemo(() => {
     if (!tournament?.categories) return [];
     return tournament.categories.filter((cat) => {
@@ -301,7 +268,6 @@ export default function TournamentStorefrontPage() {
     });
   }, [tournament, activeTab]);
 
-  // Counts of selected non-mixed and mixed categories
   const selectedCounts = useMemo(() => {
     let nonMixed = 0;
     let mixed = 0;
@@ -312,37 +278,37 @@ export default function TournamentStorefrontPage() {
         category.event_type === 'MIXED_DOUBLES' ||
         category.gender_rule === 'MIXED' ||
         category.code.startsWith('XD');
-      if (isMixed) {
-        mixed++;
-      } else {
-        nonMixed++;
-      }
+      if (isMixed) mixed++;
+      else nonMixed++;
       totalFee += Number(category.entry_fee);
     });
 
     return { nonMixed, mixed, totalFee };
   }, [selectedCats]);
 
-  // Check if player is eligible for a specific category
   const checkPlayerEligibility = (cat: Category) => {
-    // Gender check
-    if (cat.event_type === 'SINGLES') {
-      if (cat.gender_rule !== p1Gender) {
-        return { eligible: false, reason: `Requires ${cat.gender_rule.toLowerCase()} player` };
-      }
+    if (cat.event_type === 'SINGLES' && cat.gender_rule !== p1Gender) {
+      return { eligible: false, reason: `Requires ${cat.gender_rule.toLowerCase()} player` };
     }
-    // Age check
-    if (p1Age < cat.min_individual_age) {
+    const minAge = cat.min_individual_age ?? 0;
+    const maxAge = cat.max_individual_age ?? null;
+    if (minAge > 0 && p1Age < minAge) {
       return {
         eligible: false,
-        reason: `Min Age ${cat.min_individual_age}+ (Your age on cutoff: ${p1Age})`,
+        reason: `Min ${minAge}+ (your age: ${p1Age})`,
+      };
+    }
+    if (maxAge !== null && p1Age > maxAge) {
+      return {
+        eligible: false,
+        reason: `Max ${maxAge} yrs (your age: ${p1Age})`,
       };
     }
     return { eligible: true, reason: 'Eligible' };
   };
 
-  // Toggle Category selection
   const handleToggleCategory = (cat: Category) => {
+    setCategoryNotice(null);
     const isSelected = !!selectedCats[cat.id];
     const isMixed =
       cat.event_type === 'MIXED_DOUBLES' || cat.gender_rule === 'MIXED' || cat.code.startsWith('XD');
@@ -354,13 +320,16 @@ export default function TournamentStorefrontPage() {
       return;
     }
 
-    // Check limits
     if (!isMixed && selectedCounts.nonMixed >= (tournament?.max_non_mixed_events || 3)) {
-      alert(`Limit reached: Maximum ${tournament?.max_non_mixed_events || 3} Non-Mixed categories allowed.`);
+      setCategoryNotice(
+        `You can select at most ${tournament?.max_non_mixed_events || 3} non-mixed categories.`
+      );
       return;
     }
     if (isMixed && selectedCounts.mixed >= (tournament?.max_mixed_events || 1)) {
-      alert(`Limit reached: Maximum ${tournament?.max_mixed_events || 1} Mixed Doubles category allowed.`);
+      setCategoryNotice(
+        `You can select at most ${tournament?.max_mixed_events || 1} mixed doubles category.`
+      );
       return;
     }
 
@@ -373,7 +342,6 @@ export default function TournamentStorefrontPage() {
         ? 'FEMALE'
         : 'MALE';
 
-    // Add category with independent per-category partner state
     setSelectedCats({
       ...selectedCats,
       [cat.id]: {
@@ -392,7 +360,6 @@ export default function TournamentStorefrontPage() {
     });
   };
 
-  // Update specific partner details for a doubles category
   const handleUpdatePartner = (
     catId: string,
     field: keyof DoublesPartnerDraft,
@@ -408,7 +375,6 @@ export default function TournamentStorefrontPage() {
     });
   };
 
-  // Copy confirmed partner fields from another selected doubles category
   const handleCopyPartnerFrom = (targetCatId: string, sourceCatId: string) => {
     const source = selectedCats[sourceCatId];
     const target = selectedCats[targetCatId];
@@ -431,7 +397,6 @@ export default function TournamentStorefrontPage() {
     });
   };
 
-  // Client-side Canvas Resize & JPEG Compression (max 1200px, quality 0.8)
   const resizeReceiptImage = (file: File, maxDimension = 1200, quality = 0.8): Promise<File> => {
     return new Promise((resolve, reject) => {
       const objectUrl = URL.createObjectURL(file);
@@ -480,24 +445,23 @@ export default function TournamentStorefrontPage() {
       };
       img.onerror = () => {
         URL.revokeObjectURL(objectUrl);
-        reject(new Error('Could not decode selected image file.'));
+        reject(new Error('Could not decode selected image.'));
       };
       img.src = objectUrl;
     });
   };
 
-  // Handle screenshot file upload with instant client-side resizing
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
     if (!allowedTypes.includes(file.type.toLowerCase())) {
-      setSubmitError('Please upload a JPG, PNG, or WEBP payment screenshot.');
+      setSubmitError('Upload a JPG, PNG, or WEBP screenshot.');
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      setSubmitError('Payment screenshot exceeds the 10 MB limit.');
+      setSubmitError('Receipt screenshot must be under 10 MB.');
       return;
     }
 
@@ -518,7 +482,6 @@ export default function TournamentStorefrontPage() {
     }
   };
 
-  // Copy UPI ID helper
   const handleCopyUpi = () => {
     if (!selectedUpi) return;
     navigator.clipboard.writeText(selectedUpi);
@@ -526,88 +489,87 @@ export default function TournamentStorefrontPage() {
     setTimeout(() => setCopiedUpi(false), 2000);
   };
 
-  // Validate and submit registration
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
 
-    // Form validations
     if (!p1Name.trim()) {
-      setSubmitError('Please enter your full name.');
+      setSubmitError('Enter your full name.');
       return;
     }
     if (!p1Phone.trim() || p1Phone.trim().length < 10) {
-      setSubmitError('Please enter a valid 10-digit phone number.');
+      setSubmitError('Enter a valid 10-digit phone number.');
       return;
     }
     if (!p1Dob) {
-      setSubmitError('Please select your Date of Birth.');
+      setSubmitError('Select your date of birth.');
       return;
     }
     if (Object.keys(selectedCats).length === 0) {
-      setSubmitError('Please select at least one tournament category to register.');
+      setSubmitError('Select at least one category.');
       return;
     }
 
-    // Validate doubles partner info per category
     for (const item of Object.values(selectedCats)) {
       const isDoubles = item.category.event_type !== 'SINGLES';
       if (isDoubles && item.partner_confirmed) {
         if (!item.player2_name.trim()) {
-          setSubmitError(`Partner full name is required for ${item.category.name} (${item.category.code}).`);
+          setSubmitError(`Enter partner name for ${item.category.code}.`);
           return;
         }
         if (!item.player2_email.trim() || !item.player2_email.includes('@')) {
-          setSubmitError(`Valid partner email is required for ${item.category.name} (${item.category.code}).`);
+          setSubmitError(`Enter a valid partner email for ${item.category.code}.`);
           return;
         }
         if (!item.player2_phone.trim() || item.player2_phone.trim().length < 6) {
-          setSubmitError(`Valid partner phone is required for ${item.category.name} (${item.category.code}).`);
+          setSubmitError(`Enter partner phone for ${item.category.code}.`);
           return;
         }
         if (!item.player2_dob) {
-          setSubmitError(`Partner Date of Birth is required for ${item.category.name} (${item.category.code}).`);
+          setSubmitError(`Select partner DOB for ${item.category.code}.`);
           return;
         }
         if (!item.player2_state.trim() || !item.player2_city.trim()) {
-          setSubmitError(`Partner State and City are required for ${item.category.name} (${item.category.code}).`);
+          setSubmitError(`Enter partner state and city for ${item.category.code}.`);
           return;
         }
 
         const p2Age = calculateAgeOnCutoff(item.player2_dob, tournament!.age_cutoff_date);
-        if (p2Age < item.category.min_individual_age) {
+        const catMinAge = item.category.min_individual_age ?? 0;
+        const catMaxAge = item.category.max_individual_age ?? null;
+        if (catMinAge > 0 && p2Age < catMinAge) {
           setSubmitError(
-            `Partner age (${p2Age}) is below minimum ${item.category.min_individual_age}+ for ${item.category.name}`
+            `Partner age (${p2Age}) is below ${catMinAge}+ for ${item.category.code}.`
+          );
+          return;
+        }
+        if (catMaxAge !== null && p2Age > catMaxAge) {
+          setSubmitError(
+            `Partner age (${p2Age}) exceeds max ${catMaxAge} yrs for ${item.category.code}.`
           );
           return;
         }
         if (item.category.min_combined_age && p1Age + p2Age < item.category.min_combined_age) {
           setSubmitError(
-            `Combined age (${p1Age} + ${p2Age} = ${p1Age + p2Age}) is below required ${item.category.min_combined_age}+ for ${item.category.name}`
+            `Combined age (${p1Age + p2Age}) is below ${item.category.min_combined_age}+ for ${item.category.code}.`
           );
           return;
         }
       }
     }
 
-    // UTR validation
     const cleanUtr = utrNumber.trim();
     if (!cleanUtr || cleanUtr.length < 6) {
-      setSubmitError('Please enter a valid 12-digit UPI UTR / Reference number from your payment app.');
+      setSubmitError('Enter a valid UPI UTR / reference number.');
       return;
     }
 
     try {
       setSubmitting(true);
-
-      // Build categories payload with independent per-category partner fields
       const categoriesPayload: RegistrationCategoryItem[] = Object.values(selectedCats).map((item) => {
         const isDoubles = item.category.event_type !== 'SINGLES';
         if (!isDoubles) {
-          return {
-            category_id: item.category.id,
-            category_code: item.category.code,
-          };
+          return { category_id: item.category.id, category_code: item.category.code };
         }
         if (!item.partner_confirmed) {
           return {
@@ -655,34 +617,24 @@ export default function TournamentStorefrontPage() {
       setSuccessResult(res);
     } catch (err: any) {
       console.error('Registration failed:', err);
-      setSubmitError(err.message || 'Registration failed. Please check your details and try again.');
+      setSubmitError(formatFriendlyError(err, 'Registration failed. Review your details and try again.'));
     } finally {
       setSubmitting(false);
     }
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white">
-        <div className="relative w-16 h-16 mb-4">
-          <div className="absolute inset-0 rounded-full border-4 border-emerald-500/20 border-t-emerald-400 animate-spin" />
-          <div className="absolute inset-2 flex items-center justify-center">
-            <Trophy className="w-6 h-6 text-emerald-400 animate-pulse" />
-          </div>
-        </div>
-        <p className="text-slate-400 text-sm font-medium tracking-wide">Loading Tournament Storefront...</p>
-      </div>
-    );
+    return <LoadingState label="Loading tournament..." fullScreen />;
   }
 
   if (error || !tournament) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white p-4">
-        <AlertTriangle className="w-12 h-12 text-amber-400 mb-3" />
-        <h1 className="text-xl font-bold mb-2">
+        <AlertTriangle className="w-10 h-10 text-amber-400 mb-3" />
+        <h1 className="text-xl font-bold mb-1.5">
           {notFoundError ? 'Tournament Not Found' : 'Unable to Load Tournament'}
         </h1>
-        <p className="text-slate-400 text-sm max-w-md text-center mb-6">
+        <p className="text-slate-400 text-sm max-w-md text-center mb-5">
           {error || 'No tournament exists at this URL.'}
         </p>
         <div className="flex items-center gap-3">
@@ -690,120 +642,86 @@ export default function TournamentStorefrontPage() {
             <button
               type="button"
               onClick={() => setReloadSeq((s) => s + 1)}
-              className="px-5 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-sm font-semibold transition"
+              className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-semibold transition"
             >
               Retry
             </button>
           )}
           <Link
             href="/"
-            className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-lg text-sm font-semibold transition"
+            className="min-h-[44px] inline-flex items-center px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-bold transition"
           >
-            Return Home
+            Back to Tournaments
           </Link>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-emerald-500 selection:text-black">
-      {/* ------------------------------------------------------------------- */}
-      {/* 1. HIGH-IMPACT HERO SECTION                                         */}
-      {/* ------------------------------------------------------------------- */}
-      <section className="relative overflow-hidden border-b border-slate-800/80 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 pt-10 pb-16">
-        {/* Glow ambient background elements */}
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-emerald-500/10 rounded-full blur-[120px] pointer-events-none" />
-        <div className="absolute top-20 -right-20 w-[400px] h-[300px] bg-amber-500/10 rounded-full blur-[100px] pointer-events-none" />
+  const mapsUrl =
+    tournament.google_maps_url ||
+    (tournament.latitude && tournament.longitude
+      ? `https://www.google.com/maps/search/?api=1&query=${tournament.latitude},${tournament.longitude}`
+      : tournament.venue
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          tournament.venue_name
+            ? `${tournament.venue_name}, ${tournament.venue_address || tournament.city || ''}`
+            : tournament.venue
+        )}`
+      : null);
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          {/* Top navigation breadcrumb */}
-          <div className="flex items-center justify-between mb-8">
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      {/* Clean Tournament Header */}
+      <section className="border-b border-slate-800/80 bg-slate-900/50 py-8 sm:py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400 hover:text-emerald-400 transition"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition"
             >
-              <ArrowLeft className="w-4 h-4" /> All Tournaments
+              <ArrowLeft className="w-4 h-4" />
+              All Tournaments
             </Link>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <TournamentStatusBadge status={tournament.status} />
               <Link
                 href={`/t/${slug}/draws`}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-900 border border-slate-700 hover:border-emerald-500/50 text-slate-300 hover:text-white transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-900 border border-slate-700 hover:border-emerald-500/50 text-slate-200 transition"
               >
                 <Layers className="w-3.5 h-3.5 text-emerald-400" />
                 Live Draws
               </Link>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                Registrations Live
-              </span>
-              <span className="hidden sm:inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300">
-                <Shield className="w-3.5 h-3.5 text-emerald-400" /> BWF Rules
-              </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {/* Title & Metadata */}
-            <div className="lg:col-span-8 space-y-6">
-              <div className="space-y-3">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 text-xs font-bold tracking-wide uppercase">
-                  <Flame className="w-3.5 h-3.5 fill-amber-400" />{' '}
-                  {tournament.status === 'DRAWS_LIVE'
-                    ? 'Draws Live'
-                    : tournament.status === 'COMPLETED'
-                    ? 'Concluded'
-                    : 'Registration Open'}{' '}
-                  • {tournament.categories?.length || 0} Categories
-                </div>
-                <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white leading-tight">
-                  {tournament.title}
-                </h1>
-                <p className="text-slate-400 text-base sm:text-lg max-w-2xl">
-                  {tournament.city ? `${tournament.city} Championship • ` : ''}
-                  {tournament.categories?.length || 0} categories across Singles, Doubles, and Mixed Doubles with age cutoff validation and zero-fee direct UPI registration.
-                </p>
-              </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 space-y-4">
+              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+                {tournament.title}
+              </h1>
 
-              {/* Tournament Badges */}
-              <div className="flex flex-wrap gap-2.5 pt-1">
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <strong>Shuttles:</strong> Yonex AS-2 Feather
-                </div>
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300">
-                  <span className="w-2 h-2 rounded-full bg-amber-400" />
-                  <strong>Courts:</strong> 12 Wooden Courts
-                </div>
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300">
-                  <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                  <strong>Hospitality:</strong> Lunch & Enerzal Included
-                </div>
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300">
-                  <Tag className="w-3.5 h-3.5 text-emerald-400" />
-                  <strong>Fee:</strong> ₹1,500 Singles • ₹3,000 Doubles
-                </div>
-              </div>
-
-              {/* Date & Location */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-900/60 border border-slate-800">
-                  <Calendar className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="text-xs uppercase font-semibold text-slate-400">Championship Dates</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-900/70 border border-slate-800">
+                  <Calendar className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="text-xs space-y-0.5">
+                    <div className="text-slate-400 font-semibold">Dates</div>
                     <div className="text-sm font-bold text-white">
-                      {formatDate(tournament.start_date)} — {formatDate(tournament.end_date)}
+                      {formatDate(tournament.start_date)} – {formatDate(tournament.end_date)}
+                    </div>
+                    <div className="text-slate-400">
+                      Age Cutoff: <strong className="text-slate-200">{formatDate(tournament.age_cutoff_date)}</strong>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-900/60 border border-slate-800">
-                  <MapPin className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                      <span className="text-xs uppercase font-semibold text-slate-400">Tournament Venue</span>
+                <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-900/70 border border-slate-800">
+                  <MapPin className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="text-xs space-y-0.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-slate-400 font-semibold">Venue</span>
                       {tournament.city && (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[10px] font-semibold">
                           {tournament.city}
                         </span>
                       )}
@@ -812,28 +730,17 @@ export default function TournamentStorefrontPage() {
                       {tournament.venue_name || tournament.venue}
                     </div>
                     {tournament.venue_address && tournament.venue_address !== tournament.venue_name && (
-                      <div className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                        {tournament.venue_address}
-                      </div>
+                      <div className="text-slate-400 truncate">{tournament.venue_address}</div>
                     )}
-                    {(tournament.google_maps_url || (tournament.latitude && tournament.longitude) || tournament.venue) && (
+                    {mapsUrl && (
                       <a
-                        href={
-                          tournament.google_maps_url ||
-                          (tournament.latitude && tournament.longitude
-                            ? `https://www.google.com/maps/search/?api=1&query=${tournament.latitude},${tournament.longitude}`
-                            : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                tournament.venue_name
-                                  ? `${tournament.venue_name}, ${tournament.venue_address || tournament.city || ''}`
-                                  : tournament.venue
-                              )}`)
-                        }
+                        href={mapsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-colors w-fit"
+                        className="inline-flex items-center gap-1 pt-1 text-emerald-400 hover:underline font-semibold"
                       >
-                        <Compass className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Open in Google Maps</span>
+                        <Compass className="w-3 h-3" />
+                        Open in Maps
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
@@ -842,143 +749,90 @@ export default function TournamentStorefrontPage() {
               </div>
             </div>
 
-            {/* Countdown & Prize Pool Card */}
-            <div className="lg:col-span-4">
-              <div className="relative p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 border border-slate-800 shadow-2xl shadow-emerald-950/20">
-                <div className="absolute top-0 right-0 translate-x-2 -translate-y-2 px-3 py-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider">
-                  0% Convenience Fee
+            {/* Compact Summary & Actions Card */}
+            <div className="lg:col-span-4 p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+              {tournament.registration_deadline && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
+                    <Clock className="w-3.5 h-3.5 text-amber-400" />
+                    Registration Closes In
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    {[
+                      { label: 'Days', value: timeLeft.days },
+                      { label: 'Hrs', value: timeLeft.hours },
+                      { label: 'Min', value: timeLeft.minutes },
+                      { label: 'Sec', value: timeLeft.seconds },
+                    ].map((item) => (
+                      <div key={item.label} className="p-2 rounded-xl bg-slate-950 border border-slate-800">
+                        <span className="block text-lg font-extrabold text-white">{item.value}</span>
+                        <span className="block text-[10px] text-slate-400">{item.label}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
+              )}
 
-                <div className="space-y-5">
-                  <div>
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-amber-400 animate-spin" /> Registration Closes In
-                      </span>
-                    </div>
-
-                    {/* Timer Digits */}
-                    <div className="grid grid-cols-4 gap-2 text-center">
-                      <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
-                        <span className="block text-2xl font-black text-white">{timeLeft.days}</span>
-                        <span className="block text-[10px] uppercase font-bold text-slate-400">Days</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
-                        <span className="block text-2xl font-black text-white">{timeLeft.hours}</span>
-                        <span className="block text-[10px] uppercase font-bold text-slate-400">Hours</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
-                        <span className="block text-2xl font-black text-white">{timeLeft.minutes}</span>
-                        <span className="block text-[10px] uppercase font-bold text-slate-400">Mins</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
-                        <span className="block text-2xl font-black text-emerald-400">{timeLeft.seconds}</span>
-                        <span className="block text-[10px] uppercase font-bold text-slate-400">Secs</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Prize Bracket Callout */}
-                  <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between">
-                    <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                        Total Cash Prize Pool
-                      </div>
-                      <div className="text-xl font-black text-white">₹2,50,000+</div>
-                    </div>
-                    <Trophy className="w-8 h-8 text-amber-400 shrink-0" />
-                  </div>
-
-                  <div className="space-y-1.5 text-xs text-slate-400">
-                    <div className="flex justify-between">
-                      <span>Age Cutoff Date:</span>
-                      <strong className="text-slate-200">{formatDate(tournament.age_cutoff_date)}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Category Limit:</span>
-                      <strong className="text-slate-200">
-                        Max {tournament.max_non_mixed_events} Non-Mixed + {tournament.max_mixed_events} Mixed
-                      </strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Live Active Draws:</span>
-                      <strong className="text-emerald-400">
-                        {tournament.categories?.length || 0} Categories Open
-                      </strong>
-                    </div>
-                  </div>
-
-                  <a
-                    href="#registration-flow"
-                    className="block w-full text-center py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg shadow-emerald-500/20 transition transform active:scale-95"
-                  >
-                    Register Online Now
-                  </a>
-
-                  <Link
-                    href={`/t/${slug}/draws`}
-                    className="block w-full text-center py-2.5 px-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-slate-300 hover:text-white font-bold text-xs uppercase tracking-wider transition"
-                  >
-                    🏸 View Tournament Draws & Schedules
-                  </Link>
+              <div className="text-xs text-slate-400 space-y-1 pt-1 border-t border-slate-800/80">
+                <div className="flex justify-between">
+                  <span>Categories</span>
+                  <strong className="text-white">{tournament.categories?.length || 0}</strong>
                 </div>
+                <div className="flex justify-between">
+                  <span>Entry Limit</span>
+                  <strong className="text-white">
+                    {tournament.max_non_mixed_events} Non-Mixed + {tournament.max_mixed_events} Mixed
+                  </strong>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                <a
+                  href="#registration-flow"
+                  className="min-h-[44px] w-full flex items-center justify-center py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition"
+                >
+                  Register Now
+                </a>
+                <Link
+                  href={`/t/${slug}/draws`}
+                  className="min-h-[44px] w-full flex items-center justify-center py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs transition"
+                >
+                  View Draws &amp; Schedule
+                </Link>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ------------------------------------------------------------------- */}
-      {/* 2. REGISTRATION FLOW & INTERACTIVE CHECKOUT                          */}
-      {/* ------------------------------------------------------------------- */}
-      <section id="registration-flow" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      {/* Registration Flow */}
+      <section id="registration-flow" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         <form onSubmit={handleSubmit}>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            {/* Left 8 Cols: Steps 1 & 2 */}
-            <div className="lg:col-span-8 space-y-10">
-              {/* STEP 1: PRIMARY PLAYER DETAILS */}
-              <div className="p-6 sm:p-8 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-6">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                  <div className="flex items-center gap-3">
-                    <span className="flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500 text-slate-950 font-black text-sm">
-                      1
-                    </span>
-                    <div>
-                      <h2 className="text-lg font-bold text-white">Player Details & Age Verification</h2>
-                      <p className="text-xs text-slate-400">
-                        Exact age is verified against cutoff date: <strong>{tournament.age_cutoff_date}</strong>
-                      </p>
-                    </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8 space-y-6">
+              {/* Step 1: Player Details */}
+              <div className="p-5 sm:p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
+                <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-white">1. Player Details</h2>
+                    <p className="text-xs text-slate-400">
+                      Age checked on {tournament.age_cutoff_date}
+                    </p>
                   </div>
-
                   {p1Age > 0 && (
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
-                      <Sparkles className="w-3.5 h-3.5" /> Age: {p1Age} Years
-                    </div>
+                    <StatusBadge tone="emerald" label={`Age: ${p1Age} yrs`} />
                   )}
                 </div>
 
                 {isPlayer && authUser && (
-                  <div
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
-                      useGuestMode
-                        ? 'bg-slate-950/70 border-slate-700 text-slate-300'
-                        : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                    }`}
-                  >
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
                     <div className="flex items-center gap-2">
                       <User className="w-4 h-4 text-emerald-400 shrink-0" />
                       {useGuestMode ? (
-                        <span>
-                          Registering as <strong>Guest</strong> (signed in as {authUser.full_name})
-                        </span>
+                        <span>Registering as guest</span>
                       ) : (
                         <span>
-                          Logged in as <strong>{authUser.full_name}</strong>
-                          {authUser.city || authUser.state
-                            ? ` (${[authUser.city, authUser.state].filter(Boolean).join(', ')})`
-                            : ''}{' '}
-                          — Profile details auto-filled
+                          Signed in as <strong>{authUser.full_name}</strong> (auto-filled)
                         </span>
                       )}
                     </div>
@@ -1007,33 +861,29 @@ export default function TournamentStorefrontPage() {
                           }
                         }
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-500/50 text-slate-200 font-semibold transition"
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 font-semibold hover:text-white transition"
                     >
-                      {useGuestMode ? 'Use My Player Profile' : 'Switch to Guest Registration'}
+                      {useGuestMode ? 'Use My Profile' : 'Register as Guest'}
                     </button>
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Name */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                      Full Name *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Full Name *</label>
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Vikram Sharma"
+                      placeholder="Vikram Sharma"
                       value={p1Name}
                       onChange={(e) => setP1Name(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
-                  {/* Phone */}
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                      WhatsApp Phone (10 Digits) *
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Phone (10 Digits) *
                     </label>
                     <input
                       type="tel"
@@ -1041,211 +891,168 @@ export default function TournamentStorefrontPage() {
                       placeholder="9876543210"
                       value={p1Phone}
                       onChange={(e) => setP1Phone(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
-                  {/* DOB */}
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                      Date of Birth * (For 35+ Eligibility)
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Date of Birth *
                     </label>
                     <input
                       type="date"
                       required
                       value={p1Dob}
                       onChange={(e) => setP1Dob(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
-                  {/* Gender */}
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                      Gender *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Gender *</label>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setP1Gender('MALE')}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                        className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-semibold border transition ${
                           p1Gender === 'MALE'
                             ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
                             : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                         }`}
                       >
-                        Male (MS / MD)
+                        Male
                       </button>
                       <button
                         type="button"
                         onClick={() => setP1Gender('FEMALE')}
-                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                        className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-semibold border transition ${
                           p1Gender === 'FEMALE'
                             ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
                             : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
                         }`}
                       >
-                        Female (WS / WD)
+                        Female
                       </button>
                     </div>
                   </div>
 
-                  {/* City */}
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                      City *
-                    </label>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">City *</label>
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Gurgaon, Delhi, Noida"
+                      placeholder="Gurgaon"
                       value={p1City}
                       onChange={(e) => setP1City(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
-                  {/* Club / Academy */}
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                      Club / Academy / Pool Group{' '}
-                      <span className="text-slate-500 font-normal">(Used to separate teammates in brackets)</span>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Club / Academy (Optional)
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. Surjit Academy, Gurgaon Smashers"
+                      placeholder="Surjit Academy"
                       value={clubGroup}
                       onChange={(e) => setClubGroup(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* STEP 1.5: DYNAMIC CATEGORY UNLOCKING & SELECTION */}
-              <div className="p-6 sm:p-8 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+              {/* Step 2: Select Categories */}
+              <div className="p-5 sm:p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
                   <div>
-                    <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                      Select Categories
-                      <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">
-                        {selectedCounts.nonMixed} / {tournament.max_non_mixed_events} Non-Mixed •{' '}
-                        {selectedCounts.mixed} / {tournament.max_mixed_events} Mixed
+                    <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+                      <span>2. Select Categories</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-medium">
+                        {selectedCounts.nonMixed}/{tournament.max_non_mixed_events} Non-Mixed •{' '}
+                        {selectedCounts.mixed}/{tournament.max_mixed_events} Mixed
                       </span>
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Categories unlock dynamically based on your age ({p1Age}y) and gender ({p1Gender}).
+                      Eligibility updates automatically from your DOB and gender.
                     </p>
-                  </div>
-
-                  {/* Category Tabs */}
-                  <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('ALL')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                        activeTab === 'ALL'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      All (37)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('MS')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                        activeTab === 'MS'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Men&apos;s Singles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('WS')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                        activeTab === 'WS'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Women&apos;s Singles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('MD')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                        activeTab === 'MD'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Men&apos;s Doubles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('WD')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                        activeTab === 'WD'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Women&apos;s Doubles
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('XD')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                        activeTab === 'XD'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Mixed Doubles
-                    </button>
                   </div>
                 </div>
 
-                {/* Category Cards Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {/* Scrollable Tabs */}
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {([
+                    { id: 'ALL', label: `All (${tournament.categories?.length || 0})` },
+                    { id: 'MS', label: "Men's Singles" },
+                    { id: 'WS', label: "Women's Singles" },
+                    { id: 'MD', label: "Men's Doubles" },
+                    { id: 'WD', label: "Women's Doubles" },
+                    { id: 'XD', label: 'Mixed Doubles' },
+                  ] as const).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                        activeTab === tab.id
+                          ? 'bg-emerald-500 text-slate-950 font-bold'
+                          : 'bg-slate-950 border border-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {categoryNotice && (
+                  <InlineAlert variant="warning" onDismiss={() => setCategoryNotice(null)}>
+                    {categoryNotice}
+                  </InlineAlert>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {filteredCategories.map((cat) => {
                     const isSelected = !!selectedCats[cat.id];
                     const { eligible, reason } = checkPlayerEligibility(cat);
-                    const isDoubles = cat.event_type !== 'SINGLES';
 
                     return (
                       <div
                         key={cat.id}
                         onClick={() => eligible && handleToggleCategory(cat)}
-                        className={`relative p-4 rounded-xl border transition-all cursor-pointer ${
+                        className={`p-3.5 rounded-xl border transition cursor-pointer ${
                           !eligible
-                            ? 'opacity-40 bg-slate-950/40 border-slate-900 cursor-not-allowed'
+                            ? 'opacity-45 bg-slate-950/40 border-slate-900 cursor-not-allowed'
                             : isSelected
-                            ? 'bg-emerald-500/10 border-emerald-500 shadow-md shadow-emerald-500/10'
-                            : 'bg-slate-950/70 border-slate-800/80 hover:border-slate-700'
+                            ? 'bg-emerald-500/10 border-emerald-500'
+                            : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-black text-sm text-white tracking-wide">{cat.code}</span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                                {cat.event_type}
-                              </span>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-sm text-white">{cat.code}</span>
+                              {(cat.min_individual_age ?? 0) === 0 && cat.max_individual_age == null && !cat.min_combined_age && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
+                                  Open
+                                </span>
+                              )}
+                              {cat.max_individual_age != null && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                                  Max {cat.max_individual_age}y
+                                </span>
+                              )}
                               {cat.min_combined_age && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-400/10 text-amber-300 border border-amber-400/30">
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30">
                                   Combined {cat.min_combined_age}+
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-300 font-medium mt-0.5 line-clamp-1">{cat.name}</div>
+                            <div className="text-xs text-slate-300 mt-0.5 line-clamp-1">{cat.name}</div>
                           </div>
 
                           <div
-                            className={`w-5 h-5 rounded-md flex items-center justify-center border transition ${
+                            className={`w-5 h-5 rounded-md flex items-center justify-center border shrink-0 transition ${
                               isSelected
                                 ? 'bg-emerald-500 border-emerald-400 text-slate-950'
                                 : 'border-slate-700 bg-slate-900'
@@ -1255,50 +1062,32 @@ export default function TournamentStorefrontPage() {
                           </div>
                         </div>
 
-                        {/* Live Entry Count & Prize Unlocked Status */}
-                        <div className="space-y-1.5 pt-2 border-t border-slate-800/60 text-xs">
-                          <div className="flex items-center justify-between text-[11px] text-slate-400">
-                            <span>
-                              Live Entries:{' '}
-                              <strong className="text-white">{cat.entry_count || 0}</strong> / {cat.draw_size}
-                            </span>
-                            <span className="font-bold text-emerald-400">{formatCurrency(cat.entry_fee)}</span>
-                          </div>
-
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="text-slate-400">Prize Bracket:</span>
-                            <span className="text-amber-300 font-semibold truncate max-w-[180px]">
-                              {cat.unlocked_prize_tier || 'Tier 1 Locked'}
-                            </span>
-                          </div>
-
-                          {!eligible && (
-                            <div className="text-[10px] text-red-400 font-semibold pt-1">
-                              ✗ {reason}
-                            </div>
-                          )}
+                        <div className="mt-2.5 pt-2 border-t border-slate-800/70 flex items-center justify-between text-xs">
+                          <span className="text-slate-400">
+                            {cat.entry_count || 0}/{cat.draw_size} entries
+                          </span>
+                          <span className="font-bold text-emerald-400">
+                            {formatCurrency(cat.entry_fee)}
+                          </span>
                         </div>
+
+                        {!eligible && (
+                          <div className="mt-1.5 text-[11px] text-rose-400 font-medium">{reason}</div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
               </div>
 
-              {/* STEP 2: INDEPENDENT PER-CATEGORY DOUBLES PARTNER CARDS */}
+              {/* Step 3: Doubles Partner Details */}
               {Object.values(selectedCats).some((c) => c.category.event_type !== 'SINGLES') && (
-                <div className="p-6 sm:p-8 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-6">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                    <div className="flex items-center gap-3">
-                      <span className="flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500 text-slate-950 font-black text-sm">
-                        2
-                      </span>
-                      <div>
-                        <h2 className="text-lg font-bold text-white">Doubles Partner Details &amp; Combined Age</h2>
-                        <p className="text-xs text-slate-400">
-                          Assign a different or same partner per category, or choose &quot;Partner not confirmed&quot; to add them later.
-                        </p>
-                      </div>
-                    </div>
+                <div className="p-5 sm:p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+                  <div className="border-b border-slate-800 pb-3">
+                    <h2 className="text-base sm:text-lg font-bold text-white">3. Doubles Partners</h2>
+                    <p className="text-xs text-slate-400">
+                      Add partner details per category or hold your spot to confirm later.
+                    </p>
                   </div>
 
                   <div className="space-y-4">
@@ -1331,41 +1120,41 @@ export default function TournamentStorefrontPage() {
               )}
             </div>
 
-            {/* Right 4 Cols: Step 3: Sticky Cart & Zero-Fee UPI Payment */}
-            <div className="lg:col-span-4 sticky top-6 space-y-6">
-              <div className="p-6 rounded-2xl bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 shadow-2xl space-y-5">
+            {/* Sticky Checkout Sidebar */}
+            <aside id="checkout-panel" className="lg:col-span-4 lg:sticky lg:top-20 space-y-5 scroll-mt-20">
+              <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-3">
                   <h3 className="font-bold text-white text-base flex items-center gap-2">
                     <CreditCard className="w-4 h-4 text-emerald-400" />
-                    Checkout Summary
+                    Checkout
                   </h3>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                    {Object.keys(selectedCats).length} Selected
-                  </span>
+                  <StatusBadge tone="emerald" label={`${Object.keys(selectedCats).length} Selected`} />
                 </div>
 
-                {/* Selected Categories Item List */}
                 {Object.keys(selectedCats).length === 0 ? (
-                  <div className="p-6 text-center border border-dashed border-slate-800 rounded-xl text-slate-500 text-xs">
-                    No categories selected yet. Click any eligible category to add to your registration cart.
+                  <div className="p-5 text-center border border-dashed border-slate-800 rounded-xl text-slate-400 text-xs">
+                    Select one or more categories to calculate your fee and UPI QR.
                   </div>
                 ) : (
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                     {Object.values(selectedCats).map(({ category }) => (
                       <div
                         key={category.id}
-                        className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-xs"
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs"
                       >
-                        <div>
+                        <div className="min-w-0 pr-2">
                           <div className="font-bold text-white">{category.code}</div>
-                          <div className="text-[10px] text-slate-400 truncate max-w-[160px]">{category.name}</div>
+                          <div className="text-[11px] text-slate-400 truncate">{category.name}</div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-slate-200">{formatCurrency(category.entry_fee)}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-semibold text-slate-200">
+                            {formatCurrency(category.entry_fee)}
+                          </span>
                           <button
                             type="button"
+                            aria-label={`Remove ${category.code}`}
                             onClick={() => handleToggleCategory(category)}
-                            className="text-slate-500 hover:text-red-400 transition"
+                            className="text-slate-400 hover:text-rose-400 transition"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -1375,38 +1164,30 @@ export default function TournamentStorefrontPage() {
                   </div>
                 )}
 
-                {/* Fee Breakdown */}
-                <div className="space-y-2 pt-2 border-t border-slate-800 text-xs text-slate-300">
+                <div className="space-y-1.5 pt-2 border-t border-slate-800 text-xs text-slate-300">
                   <div className="flex justify-between">
-                    <span>Entry Subtotal:</span>
+                    <span>Subtotal</span>
                     <span>{formatCurrency(selectedCounts.totalFee)}</span>
                   </div>
-                  <div className="flex justify-between text-emerald-400 font-semibold">
-                    <span>Platform Convenience Fee:</span>
-                    <span>₹0.00 (Free)</span>
+                  <div className="flex justify-between text-emerald-400">
+                    <span>Platform Fee</span>
+                    <span>₹0</span>
                   </div>
-                  <div className="flex justify-between text-base font-black text-white pt-2 border-t border-slate-800">
-                    <span>Total Payable:</span>
+                  <div className="flex justify-between text-base font-extrabold text-white pt-2 border-t border-slate-800">
+                    <span>Total</span>
                     <span className="text-emerald-400">{formatCurrency(selectedCounts.totalFee)}</span>
                   </div>
                 </div>
 
-                {/* Dynamic UPI QR Code & Instructions */}
                 {selectedCounts.totalFee > 0 && (
-                  <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-4">
+                  <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
                     <div className="text-center">
-                      <div className="text-xs font-bold text-slate-300 uppercase tracking-wide mb-1">
-                        Scan & Pay Zero Fee UPI
-                      </div>
-                      <p className="text-[11px] text-slate-400">
-                        Scan with GPay, PhonePe, Paytm, BHIM, or any UPI App
-                      </p>
+                      <div className="text-xs font-bold text-white">Pay via UPI</div>
+                      <p className="text-[11px] text-slate-400">Scan QR or open your UPI app</p>
                     </div>
 
-                    {/* QR Code Container */}
                     <div className="flex justify-center">
-                      <div className="p-3 bg-white rounded-xl shadow-lg inline-block">
-                        {/* Dynamic high-resolution QR data URI or SVG */}
+                      <div className="p-2.5 bg-white rounded-xl inline-block">
                         <img
                           src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
                             `upi://pay?pa=${selectedUpi}&pn=${encodeURIComponent(
@@ -1414,29 +1195,27 @@ export default function TournamentStorefrontPage() {
                             )}&am=${selectedCounts.totalFee}&cu=INR&tn=Reg+${p1Name.slice(0, 10)}`
                           )}`}
                           alt="UPI QR Code"
-                          className="w-40 h-40"
+                          className="w-36 h-36"
                         />
                       </div>
                     </div>
 
-                    {/* UPI ID selector with Copy Button */}
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-slate-400">
-                        <span>Verified Organizer UPI:</span>
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span>Organizer UPI ID</span>
                         <button
                           type="button"
                           onClick={handleCopyUpi}
-                          className="text-emerald-400 font-semibold hover:underline flex items-center gap-1"
+                          className="text-emerald-400 font-semibold hover:underline inline-flex items-center gap-1"
                         >
                           {copiedUpi ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          {copiedUpi ? 'Copied!' : 'Copy'}
+                          {copiedUpi ? 'Copied' : 'Copy'}
                         </button>
                       </div>
-
                       <select
                         value={selectedUpi}
                         onChange={(e) => setSelectedUpi(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs font-mono"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs font-mono"
                       >
                         {(tournament.upi_ids || []).map((id) => (
                           <option key={id} value={id}>
@@ -1446,39 +1225,35 @@ export default function TournamentStorefrontPage() {
                       </select>
                     </div>
 
-                    {/* Mobile UPI App Deep Link Button */}
                     <a
                       href={`upi://pay?pa=${selectedUpi}&pn=${encodeURIComponent(
                         tournament.title.slice(0, 30)
                       )}&am=${selectedCounts.totalFee}&cu=INR&tn=Tournament+Registration`}
-                      className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white transition"
+                      className="min-h-[44px] flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
                     >
                       <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                      Open in Mobile UPI App
+                      Open UPI App
                     </a>
                   </div>
                 )}
 
-                {/* UTR Input & Screenshot Upload */}
-                <div className="space-y-3 pt-2">
+                <div className="space-y-3 pt-1">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                      12-Digit UTR / Ref Number *
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      UTR / Reference Number *
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="e.g. 432109876543"
+                      placeholder="432109876543"
                       value={utrNumber}
                       onChange={(e) => setUtrNumber(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-sm uppercase placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-sm uppercase placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                     />
-                    <span className="text-[10px] text-slate-500">Found in payment confirmation under UPI Ref / UTR</span>
                   </div>
 
-                  {/* Screenshot File Upload */}
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
                       Payment Screenshot *
                     </label>
                     <input
@@ -1490,23 +1265,24 @@ export default function TournamentStorefrontPage() {
                     />
 
                     {screenshotPreview ? (
-                      <div className="relative p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-3">
+                      <div className="p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-3">
                         <img
                           src={screenshotPreview}
                           alt="Screenshot"
-                          className="w-12 h-12 object-cover rounded-lg"
+                          className="w-11 h-11 object-cover rounded-lg"
                         />
                         <div className="text-xs truncate flex-1">
                           <div className="font-semibold text-white truncate">
                             {screenshotFile?.name || 'receipt.jpg'}
                           </div>
-                          <div className="text-[10px] text-emerald-400 font-medium">
-                            Ready for upload
+                          <div className="text-[11px] text-emerald-400">
+                            Ready
                             {screenshotFile ? ` (${Math.max(1, Math.round(screenshotFile.size / 1024))} KB)` : ''}
                           </div>
                         </div>
                         <button
                           type="button"
+                          aria-label="Remove screenshot"
                           onClick={() => {
                             if (screenshotPreview && screenshotPreview.startsWith('blob:')) {
                               URL.revokeObjectURL(screenshotPreview);
@@ -1514,7 +1290,7 @@ export default function TournamentStorefrontPage() {
                             setScreenshotFile(null);
                             setScreenshotPreview(null);
                           }}
-                          className="text-slate-500 hover:text-red-400 p-1"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-400"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -1523,60 +1299,47 @@ export default function TournamentStorefrontPage() {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="w-full py-3 px-4 border border-dashed border-slate-800 hover:border-emerald-500/50 rounded-xl bg-slate-950/60 text-center text-xs text-slate-400 flex items-center justify-center gap-2 transition"
+                        className="w-full min-h-[44px] py-2.5 px-4 border border-dashed border-slate-700 hover:border-emerald-500/50 rounded-xl bg-slate-950 text-xs text-slate-300 flex items-center justify-center gap-2 transition"
                       >
                         <Upload className="w-4 h-4 text-emerald-400" />
-                        Upload UPI Screenshot (PNG/JPG)
+                        Upload Screenshot (PNG/JPG)
                       </button>
                     )}
                   </div>
                 </div>
 
-                {/* Error Banner */}
-                {submitError && (
-                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{submitError}</span>
-                  </div>
-                )}
+                {submitError && <InlineAlert variant="error">{submitError}</InlineAlert>}
 
-                {/* Submit Checkout Button */}
                 <button
                   type="submit"
                   disabled={submitting || Object.keys(selectedCats).length === 0}
-                  className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg shadow-emerald-500/20 transition transform active:scale-95"
+                  className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-sm transition"
                 >
-                  {submitting ? 'Submitting Registration...' : `Complete Registration (${formatCurrency(selectedCounts.totalFee)})`}
+                  {submitting
+                    ? 'Submitting...'
+                    : `Complete Registration (${formatCurrency(selectedCounts.totalFee)})`}
                 </button>
               </div>
-            </div>
+            </aside>
           </div>
         </form>
       </section>
 
-      {/* ------------------------------------------------------------------- */}
-      {/* 4. FAQ ACCORDION SECTION                                            */}
-      {/* ------------------------------------------------------------------- */}
-      <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 border-t border-slate-800">
-        <div className="text-center space-y-2 mb-8">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-400 text-xs font-semibold uppercase">
-            <HelpCircle className="w-3.5 h-3.5 text-emerald-400" /> Player Help Center
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-black text-white">Frequently Asked Questions</h2>
-        </div>
-
-        <div className="space-y-3">
+      {/* Concise FAQ Section */}
+      <section className="max-w-3xl mx-auto px-4 sm:px-6 py-10 border-t border-slate-800/80 space-y-4">
+        <h2 className="text-lg font-bold text-white flex items-center gap-2">
+          <HelpCircle className="w-4 h-4 text-emerald-400" />
+          Common Questions
+        </h2>
+        <div className="space-y-2.5">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openFaq === idx;
             return (
-              <div
-                key={idx}
-                className="rounded-xl bg-slate-900/60 border border-slate-800 overflow-hidden transition"
-              >
+              <div key={idx} className="rounded-xl bg-slate-900/60 border border-slate-800 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  className="w-full p-4 text-left flex items-center justify-between text-sm font-bold text-white hover:text-emerald-400 transition"
+                  className="w-full p-3.5 text-left flex items-center justify-between text-xs sm:text-sm font-semibold text-white hover:text-emerald-400 transition"
                 >
                   <span>{item.q}</span>
                   {isOpen ? (
@@ -1586,9 +1349,7 @@ export default function TournamentStorefrontPage() {
                   )}
                 </button>
                 {isOpen && (
-                  <div className="p-4 pt-0 text-xs text-slate-400 leading-relaxed border-t border-slate-800/40">
-                    {item.a}
-                  </div>
+                  <div className="px-3.5 pb-3.5 text-xs text-slate-400 leading-relaxed">{item.a}</div>
                 )}
               </div>
             );
@@ -1596,198 +1357,139 @@ export default function TournamentStorefrontPage() {
         </div>
       </section>
 
-      {/* Toast Notification */}
       {passCopiedToast && (
-        <div className="fixed top-20 right-6 z-50 p-4 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shadow-2xl flex items-center gap-2 animate-bounce">
-          <CheckCircle2 className="w-5 h-5" />
+        <div className="fixed top-20 right-6 z-50 px-4 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shadow-xl flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
           <span>{passCopiedToast}</span>
         </div>
       )}
 
-      {/* ------------------------------------------------------------------- */}
-      {/* 5. PLAYER ENTRY PASS & VIRAL WHATSAPP SHARE CARD MODAL              */}
-      {/* ------------------------------------------------------------------- */}
+      {/* Entry Pass Modal */}
       {successResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/90 backdrop-blur-md animate-fadeIn overflow-y-auto">
-          <div className="relative w-full max-w-xl my-6 space-y-4">
-            {/* The Printable Player Entry Pass Card */}
-            <div className="printable-pass p-6 sm:p-8 rounded-3xl bg-slate-900 border-2 border-emerald-500/40 shadow-2xl space-y-6 relative overflow-hidden">
-              {/* Ticket Watermark & Top Accents */}
-              <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
-              <div className="absolute bottom-0 left-0 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
-
-              {/* Pass Header */}
-              <div className="flex items-start justify-between border-b border-slate-800 pb-4 gap-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-lg my-6 space-y-4">
+            <div className="printable-pass p-6 rounded-2xl bg-slate-900 border border-emerald-500/40 shadow-2xl space-y-5">
+              <div className="flex items-start justify-between border-b border-slate-800 pb-4 gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-black text-sm tracking-wider uppercase text-emerald-400">
-                      ShuttlePro Accreditation
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-800 text-slate-300">
-                      OFFICIAL PASS
-                    </span>
-                  </div>
-                  <h2 className="text-lg sm:text-xl font-black text-white mt-1">
+                  <div className="text-xs font-bold uppercase text-emerald-400">Registration Pass</div>
+                  <h2 className="text-lg font-bold text-white mt-0.5">
                     {tournament?.title || 'Badminton Championship'}
                   </h2>
                   <p className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
-                    <MapPin className="w-3.5 h-3.5 text-amber-400" /> {tournament?.venue}
+                    <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                    {tournament?.venue}
                   </p>
                 </div>
-
-                {/* Status Badge */}
-                <div className="text-right flex-shrink-0">
-                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                    <Clock className="w-3 h-3" />
-                    Pending Verification
-                  </span>
-                  <div className="text-[10px] font-mono text-slate-400 mt-1">
-                    Cutoff: {tournament?.age_cutoff_date}
-                  </div>
-                </div>
+                <StatusBadge tone="amber" label="Under Review" />
               </div>
 
-              {/* Reference & Barcode Visual */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl bg-slate-950 border border-slate-800 gap-3">
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
-                  <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
-                    Registration Reference ID
-                  </div>
-                  <div className="text-xl font-black font-mono text-emerald-400 tracking-wider">
+                  <div className="text-slate-400">Reference ID</div>
+                  <div className="text-lg font-extrabold font-mono text-emerald-400">
                     {successResult.registration_ref}
                   </div>
-                  <div className="text-[11px] text-slate-400 font-mono mt-0.5">
-                    UTR: <span className="text-white font-bold">{successResult.utr_number}</span>
-                  </div>
                 </div>
-
-                {/* Simulated Barcode Graphic */}
-                <div className="text-right sm:text-right">
-                  <div className="inline-block bg-white p-2 rounded-lg">
-                    <div className="flex items-center gap-[2px] h-9">
-                      {[3, 1, 2, 4, 1, 3, 2, 1, 4, 2, 3, 1, 2, 4, 1, 3, 2, 4, 1, 2, 3].map((w, i) => (
-                        <div
-                          key={i}
-                          className="bg-slate-950 h-full"
-                          style={{ width: `${w * 1.5}px` }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mt-1">
-                    MATCH-DAY ACCESS CODE
-                  </div>
+                <div className="text-right">
+                  <div className="text-slate-400">UTR</div>
+                  <div className="font-mono font-bold text-white">{successResult.utr_number}</div>
                 </div>
               </div>
 
-              {/* Player Details Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800/80">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Player Name</div>
-                  <div className="font-bold text-white text-sm truncate mt-0.5">
+              <div className="grid grid-cols-3 gap-2.5 text-xs">
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-slate-400 text-[11px]">Player</div>
+                  <div className="font-semibold text-white truncate mt-0.5">
                     {successResult.primary_player_name}
                   </div>
                 </div>
-
-                <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800/80">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Phone Number</div>
-                  <div className="font-mono font-bold text-slate-200 text-xs truncate mt-0.5">
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-slate-400 text-[11px]">Phone</div>
+                  <div className="font-mono font-semibold text-slate-200 truncate mt-0.5">
                     {successResult.primary_phone}
                   </div>
                 </div>
-
-                <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800/80">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Player City</div>
-                  <div className="font-bold text-slate-200 text-xs truncate mt-0.5">
-                    {p1City || 'N/A'}
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-slate-400 text-[11px]">City</div>
+                  <div className="font-semibold text-slate-200 truncate mt-0.5">
+                    {p1City || '—'}
                   </div>
                 </div>
               </div>
 
-              {/* Registered Categories List */}
-              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-300 uppercase">
-                  <span>Registered Events ({successResult.registered_categories.length})</span>
-                  <span>Entry Fee</span>
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+                <div className="flex justify-between font-semibold text-slate-400">
+                  <span>Events ({successResult.registered_categories.length})</span>
+                  <span>Fee</span>
                 </div>
-                <div className="divide-y divide-slate-800/60 space-y-2">
+                <div className="divide-y divide-slate-800/60">
                   {successResult.registered_categories.map((c, i) => (
-                    <div key={c.category_id || i} className="flex justify-between items-center text-xs pt-1.5">
+                    <div key={c.category_id || i} className="flex justify-between items-center py-1.5">
                       <div>
-                        <span className="font-bold text-white">
-                          <span className="text-emerald-400 font-mono font-black mr-1.5">{c.category_code}</span>
-                          {c.category_name}
+                        <span className="font-bold text-emerald-400 font-mono mr-1.5">
+                          {c.category_code}
                         </span>
+                        <span className="text-white">{c.category_name}</span>
                         {c.player2_name && (
-                          <div className="text-[11px] text-slate-400">
-                            Partner: <strong className="text-slate-300">{c.player2_name}</strong>
-                          </div>
+                          <div className="text-[11px] text-slate-400">Partner: {c.player2_name}</div>
                         )}
                       </div>
-                      <span className="font-mono font-bold text-slate-300">{formatCurrency(c.entry_fee)}</span>
+                      <span className="font-mono font-semibold text-slate-200">
+                        {formatCurrency(c.entry_fee)}
+                      </span>
                     </div>
                   ))}
                 </div>
-                <div className="pt-3 border-t border-slate-800 flex justify-between font-black text-sm text-white">
-                  <span>Total Fee Paid (Direct Zero-Fee UPI):</span>
-                  <span className="text-emerald-400 font-mono text-base">
+                <div className="pt-2 border-t border-slate-800 flex justify-between font-bold text-sm text-white">
+                  <span>Total Paid</span>
+                  <span className="text-emerald-400 font-mono">
                     {formatCurrency(successResult.expected_amount)}
                   </span>
                 </div>
               </div>
 
-              {/* Accreditation Note */}
-              <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/60 text-[11px] text-slate-400 flex items-start gap-2">
-                <Info className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>
-                  Please present this digital pass or a printed copy at the accreditation desk on match day for
-                  kit bag collection and ID verification.
-                </span>
-              </div>
+              <InlineAlert variant="info">
+                Present this digital or printed pass at the venue desk on match day.
+              </InlineAlert>
             </div>
 
-            {/* Action & Sharing Controls (Hidden when printing) */}
-            <div className="no-print space-y-2.5">
-              {/* WhatsApp Viral Share Button (Big Green Button) */}
+            <div className="no-print space-y-2">
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
-                className="w-full py-3.5 px-4 rounded-2xl bg-[#25D366] hover:bg-[#20ba59] active:scale-[0.98] text-slate-950 font-black text-sm uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-xl shadow-[#25D366]/20"
+                className="w-full py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-slate-950 font-bold text-sm transition flex items-center justify-center gap-2"
               >
-                <MessageCircle className="w-5 h-5 fill-slate-950" />
-                <span>Share on WhatsApp &bull; Invite Competitors</span>
+                <MessageCircle className="w-4 h-4 fill-slate-950" />
+                <span>Share on WhatsApp</span>
               </button>
 
-              {/* Secondary Actions Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={handleCopyInviteText}
-                  className="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-1.5"
+                  className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 font-semibold text-xs transition flex items-center justify-center gap-1.5"
                 >
-                  <Copy className="w-4 h-4 text-cyan-400" />
-                  Copy Invite
+                  <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                  Copy
                 </button>
-
                 <button
                   type="button"
                   onClick={handlePrintPass}
-                  className="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-1.5"
+                  className="py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 font-semibold text-xs transition flex items-center justify-center gap-1.5"
                 >
-                  <Printer className="w-4 h-4 text-amber-400" />
-                  Print Pass (PDF)
+                  <Printer className="w-3.5 h-3.5 text-amber-400" />
+                  Print
                 </button>
-
                 <button
                   type="button"
                   onClick={() => {
                     setSuccessResult(null);
                     router.push(`/tournaments/${slug}/draws`);
                   }}
-                  className="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider transition flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20"
+                  className="py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition flex items-center justify-center gap-1.5"
                 >
-                  <Trophy className="w-4 h-4" />
-                  Live Draws
+                  <Trophy className="w-3.5 h-3.5" />
+                  Draws
                 </button>
               </div>
 
@@ -1795,13 +1497,32 @@ export default function TournamentStorefrontPage() {
                 <button
                   type="button"
                   onClick={() => setSuccessResult(null)}
-                  className="text-xs text-slate-500 hover:text-white transition font-medium"
+                  className="text-xs text-slate-400 hover:text-white transition"
                 >
-                  &times; Dismiss and return to tournament page
+                  Dismiss
                 </button>
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {Object.keys(selectedCats).length > 0 && !successResult && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-4 py-3 flex items-center justify-between gap-3 print:hidden">
+          <div className="min-w-0">
+            <div className="text-xs text-slate-400">
+              {Object.keys(selectedCats).length}{' '}
+              {Object.keys(selectedCats).length === 1 ? 'category' : 'categories'} selected
+            </div>
+            <div className="text-base font-extrabold text-emerald-400">
+              {formatCurrency(selectedCounts.totalFee)}
+            </div>
+          </div>
+          <a
+            href="#checkout-panel"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs inline-flex items-center justify-center shrink-0"
+          >
+            Go to Payment
+          </a>
         </div>
       )}
     </div>

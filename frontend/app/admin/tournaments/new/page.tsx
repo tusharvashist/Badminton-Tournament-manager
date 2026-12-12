@@ -6,28 +6,16 @@ import { useRouter } from 'next/navigation';
 import {
   Trophy,
   ArrowLeft,
-  Calendar,
-  MapPin,
-  Clock,
-  Sparkles,
   Shield,
-  Layers,
   CheckCircle2,
-  AlertTriangle,
   ArrowRight,
   Copy,
   PlusCircle,
-  HelpCircle,
   Check,
-  CreditCard,
-  QrCode,
   Users,
-  Building,
-  Tag,
-  Zap,
-  Flame,
-  Award,
-  ExternalLink
+  ExternalLink,
+  GitBranch,
+  Grid3X3,
 } from 'lucide-react';
 import LocationAutocomplete, { LocationSuggestion } from '@/components/LocationAutocomplete';
 import OrganizerAuthGuard from '@/components/OrganizerAuthGuard';
@@ -36,26 +24,28 @@ import {
   createTournament,
   cloneTournament,
   fetchAdminTournaments,
-  Tournament
+  Tournament,
+  CreateCategoryPayload,
 } from '@/lib/api';
+import InlineAlert from '@/components/InlineAlert';
+import { formatFriendlyError } from '@/lib/utils';
+import TournamentCategoriesStep, {
+  buildDefaultKnockoutCategories,
+  EditableCategoryItem,
+} from '@/components/TournamentCategoriesStep';
 
 function CreateOrCloneTournamentWizardInner() {
   const router = useRouter();
-  const { token: authToken, user: authUser, isOrganizer, logout } = useAuth();
-  const organizerEmail = isOrganizer && authUser?.email ? authUser.email : '';
+  const { token: authToken, isOrganizer, logout } = useAuth();
 
-  // Wizard Mode: 'CREATE' or 'CLONE'
   const [wizardMode, setWizardMode] = useState<'CREATE' | 'CLONE'>('CREATE');
-
-  // Wizard Step for Create Mode: 1 to 4
   const [currentStep, setCurrentStep] = useState<number>(1);
 
-  // Existing tournaments list for cloning
   const [existingTournaments, setExistingTournaments] = useState<Tournament[]>([]);
   const [selectedCloneSourceSlug, setSelectedCloneSourceSlug] = useState<string>('');
 
-  // Form State: Create Mode
-  const [presetTemplate, setPresetTemplate] = useState<'VETERANS_37' | 'OPEN_JUNIOR_SENIOR' | 'CUSTOM'>('VETERANS_37');
+  // Step 1: Format, Basic Details, Dates, UPI
+  const [tournamentFormat, setTournamentFormat] = useState<'KNOCKOUT' | 'LEAGUE'>('KNOCKOUT');
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [venueName, setVenueName] = useState('');
@@ -64,7 +54,6 @@ function CreateOrCloneTournamentWizardInner() {
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [googleMapsUrl, setGoogleMapsUrl] = useState<string | null>(null);
-  const [venue, setVenue] = useState('');
   const [startDate, setStartDate] = useState('2027-02-18');
   const [endDate, setEndDate] = useState('2027-02-20');
   const [registrationDeadline, setRegistrationDeadline] = useState('2027-02-15T23:59');
@@ -74,7 +63,12 @@ function CreateOrCloneTournamentWizardInner() {
   const [maxNonMixed, setMaxNonMixed] = useState(3);
   const [maxMixed, setMaxMixed] = useState(1);
 
-  // Form State: Clone Mode
+  // Step 2: Categories
+  const [categories, setCategories] = useState<EditableCategoryItem[]>(() =>
+    buildDefaultKnockoutCategories()
+  );
+
+  // Clone Mode
   const [cloneTitle, setCloneTitle] = useState('');
   const [cloneSlug, setCloneSlug] = useState('');
   const [cloneStartDate, setCloneStartDate] = useState('2027-12-17');
@@ -82,12 +76,10 @@ function CreateOrCloneTournamentWizardInner() {
   const [cloneDeadline, setCloneDeadline] = useState('2027-12-14T23:59');
   const [cloneCutoffDate, setCloneCutoffDate] = useState('2027-12-31');
 
-  // Submission State
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdTournamentResult, setCreatedTournamentResult] = useState<Tournament | null>(null);
 
-  // 1. Load organizer tournaments for 1-click cloner (auth enforced by OrganizerAuthGuard)
   useEffect(() => {
     if (!authToken || !isOrganizer) return;
 
@@ -99,7 +91,6 @@ function CreateOrCloneTournamentWizardInner() {
           setSelectedCloneSourceSlug(data[0].slug);
         }
       } catch (err: any) {
-        console.error('Error fetching tournaments for cloner:', err);
         if (
           err.status === 401 ||
           err.status === 403 ||
@@ -114,532 +105,473 @@ function CreateOrCloneTournamentWizardInner() {
     loadTourneys();
   }, [authToken, isOrganizer, logout, router]);
 
-  // Auto-generate slug when title changes
-  const handleTitleChange = (val: string) => {
-    setTitle(val);
-    const generatedSlug = val
+  const makeSlug = (val: string) =>
+    val
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)+/g, '');
-    setSlug(generatedSlug);
-  };
 
-  const handleCloneTitleChange = (val: string) => {
-    setCloneTitle(val);
-    const generatedSlug = val
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)+/g, '');
-    setCloneSlug(generatedSlug);
-  };
-
-  // Ensure user has valid organizer token before action
   const getOrAcquireToken = async (): Promise<string> => {
     if (authToken && isOrganizer) return authToken;
     router.replace('/login?role=organizer&redirect=/admin/tournaments/new');
-    throw new Error('Organizer authentication required. Please sign in.');
+    throw new Error('Organizer sign-in required.');
   };
 
-  // Handle location suggestion selection from OpenStreetMap / Geoapify
   const handleLocationSelect = (loc: LocationSuggestion) => {
     setVenueAddress(loc.venue_address);
-    if (loc.city) {
-      setCity(loc.city);
-    }
+    if (loc.city) setCity(loc.city);
     setLatitude(loc.latitude);
     setLongitude(loc.longitude);
     setGoogleMapsUrl(loc.google_maps_url);
-
-    // If venue name is empty, auto-populate with suggestion name
-    if (!venueName.trim() && loc.name) {
-      setVenueName(loc.name);
-    }
+    if (!venueName.trim() && loc.name) setVenueName(loc.name);
   };
 
-  // Handle Create Tournament Submit
+  const getEffectiveUpis = () =>
+    upiIds.length > 0 ? upiIds : newUpiInput.trim() ? [newUpiInput.trim()] : [];
+
+  const handleGoToStep2 = () => {
+    setErrorMsg(null);
+    if (!title.trim() || !slug.trim()) {
+      setErrorMsg('Enter a tournament title and URL slug before continuing.');
+      return;
+    }
+    if (!venueName.trim() || !city.trim()) {
+      setErrorMsg('Enter venue name and city before continuing.');
+      return;
+    }
+    if (getEffectiveUpis().length === 0) {
+      setErrorMsg('Add at least one Organizer UPI ID before continuing.');
+      return;
+    }
+    setCurrentStep(2);
+  };
+
+  const handleGoToStep3 = () => {
+    setErrorMsg(null);
+    const selected = categories.filter((c) => c.selected);
+    if (selected.length === 0) {
+      setErrorMsg('Select at least one category to host in this tournament.');
+      return;
+    }
+    for (const c of selected) {
+      const minAge = c.min_individual_age ?? 0;
+      if (c.max_individual_age !== null && c.max_individual_age < minAge) {
+        setErrorMsg(
+          `Category ${c.code}: Max Player Age (${c.max_individual_age}) cannot be lower than Min Player Age (${minAge}).`
+        );
+        return;
+      }
+    }
+    setCurrentStep(3);
+  };
+
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
     if (!title.trim() || !slug.trim()) {
-      setErrorMsg('Please enter a tournament title and valid URL slug.');
+      setErrorMsg('Enter a tournament title and URL slug.');
+      setCurrentStep(1);
       return;
     }
+
+    const effectiveUpis = getEffectiveUpis();
+    if (effectiveUpis.length === 0) {
+      setErrorMsg('Add at least one Organizer UPI ID.');
+      setCurrentStep(1);
+      return;
+    }
+
+    const selectedCats = categories.filter((c) => c.selected);
+    if (selectedCats.length === 0) {
+      setErrorMsg('Select at least one category to host.');
+      setCurrentStep(2);
+      return;
+    }
+
+    const categoriesPayload: CreateCategoryPayload[] = selectedCats.map((c) => ({
+      code: c.code,
+      name: c.name,
+      event_type: c.event_type,
+      gender_rule: c.gender_rule,
+      min_individual_age: c.min_individual_age ?? 0,
+      max_individual_age: c.max_individual_age ?? null,
+      min_combined_age: c.event_type !== 'SINGLES' ? c.min_combined_age ?? null : null,
+      entry_fee: Number(c.entry_fee) || 0,
+      draw_size: c.draw_size || 32,
+      min_entries_required: Math.max(1, Number(c.min_entries_required) || 4),
+    }));
 
     try {
       setSubmitting(true);
       const token = await getOrAcquireToken();
-
       const fullVenue =
         venueName.trim() && venueAddress.trim()
           ? `${venueName.trim()}, ${venueAddress.trim()}`
-          : venueName.trim() || venueAddress.trim() || venue.trim() || 'TBD';
+          : venueName.trim() || venueAddress.trim() || 'TBD';
 
-      const effectiveUpis =
-        upiIds.length > 0
-          ? upiIds
-          : newUpiInput.trim()
-          ? [newUpiInput.trim()]
-          : [];
-      if (effectiveUpis.length === 0) {
-        setErrorMsg('Please add at least one Organizer UPI ID in Step 3.');
-        setSubmitting(false);
-        return;
-      }
-
-      const payload = {
-        title: title.trim(),
-        slug: slug.trim(),
-        venue: fullVenue,
-        venue_name: venueName.trim(),
-        venue_address: venueAddress.trim(),
-        city: city.trim(),
-        latitude: latitude,
-        longitude: longitude,
-        google_maps_url: googleMapsUrl,
-        start_date: startDate,
-        end_date: endDate,
-        registration_deadline: new Date(registrationDeadline).toISOString(),
-        age_cutoff_date: ageCutoffDate,
-        upi_ids: effectiveUpis,
-        max_non_mixed_events: maxNonMixed,
-        max_mixed_events: maxMixed,
-        status: 'OPEN',
-        preset_template: presetTemplate
-      };
-
-      const result = await createTournament(payload, token);
+      const result = await createTournament(
+        {
+          title: title.trim(),
+          slug: slug.trim(),
+          venue: fullVenue,
+          venue_name: venueName.trim(),
+          venue_address: venueAddress.trim(),
+          city: city.trim(),
+          latitude,
+          longitude,
+          google_maps_url: googleMapsUrl,
+          start_date: startDate,
+          end_date: endDate,
+          registration_deadline: new Date(registrationDeadline).toISOString(),
+          age_cutoff_date: ageCutoffDate,
+          upi_ids: effectiveUpis,
+          max_non_mixed_events: maxNonMixed,
+          max_mixed_events: maxMixed,
+          format: tournamentFormat,
+          status: 'OPEN',
+          categories: categoriesPayload,
+        },
+        token
+      );
       setCreatedTournamentResult(result);
     } catch (err: any) {
-      console.error('Creation failed:', err);
       if (err?.status === 401 || err?.status === 403) {
         logout();
         router.replace('/login?role=organizer&redirect=/admin/tournaments/new');
         return;
       }
-      setErrorMsg(err.message || 'Failed to create tournament.');
+      setErrorMsg(formatFriendlyError(err, 'Could not create tournament.'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Handle 1-Click Clone Submit
   const handleCloneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
     if (!cloneTitle.trim() || !cloneSlug.trim()) {
-      setErrorMsg('Please enter a new title and URL slug for the cloned event.');
+      setErrorMsg('Enter a title and URL slug for the cloned tournament.');
       return;
     }
 
     try {
       setSubmitting(true);
       const token = await getOrAcquireToken();
-
-      const payload = {
-        new_title: cloneTitle.trim(),
-        new_slug: cloneSlug.trim(),
-        start_date: cloneStartDate,
-        end_date: cloneEndDate,
-        registration_deadline: new Date(cloneDeadline).toISOString(),
-        age_cutoff_date: cloneCutoffDate
-      };
-
-      const result = await cloneTournament(selectedCloneSourceSlug, payload, token);
+      const result = await cloneTournament(
+        selectedCloneSourceSlug,
+        {
+          new_title: cloneTitle.trim(),
+          new_slug: cloneSlug.trim(),
+          start_date: cloneStartDate,
+          end_date: cloneEndDate,
+          registration_deadline: new Date(cloneDeadline).toISOString(),
+          age_cutoff_date: cloneCutoffDate,
+        },
+        token
+      );
       setCreatedTournamentResult(result);
     } catch (err: any) {
-      console.error('Cloning failed:', err);
       if (err?.status === 401 || err?.status === 403) {
         logout();
         router.replace('/login?role=organizer&redirect=/admin/tournaments/new');
         return;
       }
-      setErrorMsg(err.message || 'Failed to clone tournament.');
+      setErrorMsg(formatFriendlyError(err, 'Could not clone tournament.'));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const selectedCategories = categories.filter((c) => c.selected);
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* 1. TOP HEADER */}
-      <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-50">
-        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 group text-slate-300 hover:text-white transition-colors">
-            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-            <span className="text-xs font-semibold">Back to Discovery</span>
-          </Link>
-
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
-              <Trophy className="w-4 h-4 text-emerald-400" />
-            </div>
-            <span className="text-sm font-black text-white">
-              Shuttle<span className="text-emerald-400">Pro</span> Wizard
-            </span>
-          </div>
-
-          {organizerEmail && (
-            <div className="text-xs text-slate-400 font-mono hidden sm:block">
-              Organizer: <strong className="text-emerald-400">{organizerEmail}</strong>
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* 2. SUCCESS SCREEN */}
       {createdTournamentResult ? (
-        <main className="flex-1 max-w-3xl mx-auto px-4 py-16 w-full">
-          <div className="bg-slate-900/90 border border-emerald-500/40 rounded-3xl p-8 sm:p-12 text-center shadow-2xl relative overflow-hidden">
-            <div className="w-20 h-20 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 flex items-center justify-center mx-auto mb-6 animate-bounce">
-              <CheckCircle2 className="w-10 h-10" />
+        <main className="flex-1 max-w-2xl mx-auto px-4 py-10 w-full">
+          <div className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-6 sm:p-8 text-center space-y-6">
+            <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold uppercase text-emerald-400">
+                Tournament Published ({createdTournamentResult.format || tournamentFormat})
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+                {createdTournamentResult.title}
+              </h1>
+              <p className="text-sm text-slate-400">
+                Active with {createdTournamentResult.categories?.length || selectedCategories.length}{' '}
+                categories and direct UPI checkout.
+              </p>
             </div>
 
-            <div className="inline-flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold px-3 py-1 rounded-full mb-3">
-              <Sparkles className="w-3.5 h-3.5" />
-              Tournament Published &amp; Live
-            </div>
-
-            <h1 className="text-2xl sm:text-4xl font-extrabold text-white mb-3">
-              {createdTournamentResult.title}
-            </h1>
-
-            <p className="text-sm sm:text-base text-slate-300 max-w-xl mx-auto mb-8">
-              Your tournament is officially active with <strong>{createdTournamentResult.categories?.length || 37} categories</strong>, direct zero-fee UPI checkout, and automated BWF seeding.
-            </p>
-
-            {/* QUICK LINK ACTIONS */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl mx-auto mb-8">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Link
                 href={`/t/${createdTournamentResult.slug}`}
-                className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs p-3.5 rounded-xl shadow-lg shadow-emerald-500/20 transition-all flex flex-col items-center justify-center gap-1 text-center"
+                className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs p-3 rounded-xl transition flex items-center justify-center gap-1.5"
               >
                 <Users className="w-4 h-4" />
-                <span>Public Storefront</span>
+                <span>Storefront</span>
               </Link>
-
               <Link
                 href={`/admin/tournaments/${createdTournamentResult.slug}`}
-                className="bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs p-3.5 rounded-xl border border-slate-700 transition-all flex flex-col items-center justify-center gap-1 text-center"
+                className="min-h-[44px] bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs p-3 rounded-xl border border-slate-700 transition flex items-center justify-center gap-1.5"
               >
                 <Shield className="w-4 h-4 text-emerald-400" />
-                <span>Admin Dashboard</span>
+                <span>Console</span>
               </Link>
-
               <Link
                 href={`/t/${createdTournamentResult.slug}/draws`}
-                className="bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs p-3.5 rounded-xl border border-slate-700 transition-all flex flex-col items-center justify-center gap-1 text-center"
+                className="min-h-[44px] bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs p-3 rounded-xl border border-slate-700 transition flex items-center justify-center gap-1.5"
               >
                 <Trophy className="w-4 h-4 text-amber-400" />
-                <span>Live Draws View</span>
+                <span>Draws</span>
               </Link>
             </div>
 
             <button
+              type="button"
               onClick={() => {
                 setCreatedTournamentResult(null);
                 setTitle('');
                 setSlug('');
+                setCategories(buildDefaultKnockoutCategories());
                 setCurrentStep(1);
               }}
-              className="text-xs text-slate-400 hover:text-white transition-colors underline underline-offset-4"
+              className="min-h-[44px] px-4 text-xs text-slate-400 hover:text-white underline underline-offset-4"
             >
-              Host Another Tournament
+              Create Another Tournament
             </button>
           </div>
         </main>
       ) : (
-        /* 3. WIZARD CONTAINER */
-        <main className="flex-1 max-w-4xl mx-auto px-4 py-8 sm:py-12 w-full">
-          {/* TITLE & MODE SWITCHER */}
-          <div className="text-center max-w-2xl mx-auto mb-8">
-            <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight mb-3">
-              Host a Badminton Tournament
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 mb-6">
-              Create an event from verified national templates or clone a previous tournament in 1-click.
-            </p>
+        <main className="flex-1 max-w-3xl mx-auto px-4 py-6 sm:py-8 w-full space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                My Tournaments
+              </Link>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Create Tournament</h1>
+            </div>
 
-            {/* TOGGLE: CREATE VS CLONE */}
-            <div className="inline-flex p-1 rounded-2xl bg-slate-900 border border-slate-800">
+            <div className="inline-flex p-1 rounded-xl bg-slate-900 border border-slate-800 self-start">
               <button
                 type="button"
-                onClick={() => setWizardMode('CREATE')}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                onClick={() => {
+                  setWizardMode('CREATE');
+                  setErrorMsg(null);
+                }}
+                className={`min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                   wizardMode === 'CREATE'
-                    ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <PlusCircle className="w-4 h-4" />
-                <span>Create with Preset</span>
+                <PlusCircle className="w-3.5 h-3.5" />
+                New Event
               </button>
-
               <button
                 type="button"
-                onClick={() => setWizardMode('CLONE')}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                onClick={() => {
+                  setWizardMode('CLONE');
+                  setErrorMsg(null);
+                }}
+                className={`min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${
                   wizardMode === 'CLONE'
-                    ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <Copy className="w-4 h-4" />
-                <span>1-Click Cloner</span>
+                <Copy className="w-3.5 h-3.5" />
+                Clone Past
               </button>
             </div>
           </div>
 
-          {/* ERROR ALERT */}
           {errorMsg && (
-            <div className="bg-rose-500/15 border border-rose-500/40 text-rose-300 p-4 rounded-xl text-xs font-medium mb-6 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
+            <InlineAlert variant="error" onDismiss={() => setErrorMsg(null)}>
+              {errorMsg}
+            </InlineAlert>
           )}
 
-          {/* ========================================================================= */}
-          {/* MODE A: CREATE WITH PRESET WIZARD */}
-          {/* ========================================================================= */}
-          {wizardMode === 'CREATE' && (
-            <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-xl">
-              {/* STEP PROGRESS BAR */}
-              <div className="flex items-center justify-between mb-8 pb-4 border-b border-slate-800">
+          {wizardMode === 'CREATE' ? (
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-7 space-y-6">
+              {/* 3-Step Indicator */}
+              <div className="grid grid-cols-3 gap-2 pb-4 border-b border-slate-800">
                 {[
-                  { num: 1, label: 'Select Template' },
-                  { num: 2, label: 'Event Details' },
-                  { num: 3, label: 'UPI & Rules' },
-                  { num: 4, label: 'Review & Publish' }
+                  { num: 1, label: 'Format & Details' },
+                  { num: 2, label: 'Categories' },
+                  { num: 3, label: 'Review & Publish' },
                 ].map((st) => (
-                  <div key={st.num} className="flex items-center gap-2">
-                    <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                  <button
+                    key={st.num}
+                    type="button"
+                    onClick={() => setCurrentStep(st.num)}
+                    className="min-h-[44px] flex items-center gap-2 text-left"
+                  >
+                    <span
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
                         currentStep === st.num
-                          ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/30'
+                          ? 'bg-emerald-500 text-slate-950'
                           : currentStep > st.num
                           ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
                           : 'bg-slate-800 text-slate-400'
                       }`}
                     >
                       {currentStep > st.num ? <Check className="w-3.5 h-3.5" /> : st.num}
-                    </div>
+                    </span>
                     <span
-                      className={`text-xs font-semibold hidden md:inline ${
+                      className={`text-xs font-semibold truncate ${
                         currentStep === st.num ? 'text-white' : 'text-slate-400'
                       }`}
                     >
                       {st.label}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
 
-              {/* STEP 1: PRESET TEMPLATES */}
               {currentStep === 1 && (
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="text-lg font-extrabold text-white mb-1">Choose a Championship Template</h3>
-                    <p className="text-xs text-slate-400">
-                      Templates automatically load standardized age groups, fees, and dual-tier prize brackets.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* PRESET 1: VETERANS 37 */}
-                    <div
-                      onClick={() => setPresetTemplate('VETERANS_37')}
-                      className={`p-5 rounded-2xl border cursor-pointer transition-all ${
-                        presetTemplate === 'VETERANS_37'
-                          ? 'bg-emerald-950/30 border-emerald-500 ring-2 ring-emerald-500/20'
-                          : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="inline-flex items-center gap-1 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
-                          <Trophy className="w-3 h-3 text-emerald-400" />
-                          Recommended
-                        </span>
-                        <div
-                          className={`w-5 h-5 rounded-full border flex items-center justify-center ${
-                            presetTemplate === 'VETERANS_37'
-                              ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                              : 'border-slate-700'
-                          }`}
-                        >
-                          {presetTemplate === 'VETERANS_37' && <Check className="w-3 h-3 font-bold" />}
-                        </div>
-                      </div>
-
-                      <h4 className="text-base font-bold text-white mb-1">Veterans Badminton 37-Category Preset</h4>
-                      <p className="text-xs text-slate-300 mb-4 leading-relaxed">
-                        National standard veteran categories with exact age cutoff date validation.
-                      </p>
-
-                      <div className="space-y-1.5 text-[11px] text-slate-400 bg-slate-900/60 p-3 rounded-xl border border-slate-800/80">
-                        <div className="flex justify-between">
-                          <span>14 Singles Categories (35+ to 70+):</span>
-                          <strong className="text-white">₹1,500 / entry</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>15 Men&apos;s Doubles (Std &amp; Combined 75+ to 110+):</span>
-                          <strong className="text-white">₹3,000 / team</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>4 Women&apos;s &amp; 4 Mixed Doubles (35+ to 90+):</span>
-                          <strong className="text-white">₹3,000 / team</strong>
-                        </div>
-                        <div className="flex justify-between pt-1 border-t border-slate-800 text-emerald-400 font-semibold">
-                          <span>Prize Tiers:</span>
-                          <span>8–15 teams &amp; 16+ teams</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* PRESET 2: OPEN JUNIOR & SENIOR */}
-                    <div
-                      onClick={() => setPresetTemplate('OPEN_JUNIOR_SENIOR')}
-                      className={`p-5 rounded-2xl border cursor-pointer transition-all ${
-                        presetTemplate === 'OPEN_JUNIOR_SENIOR'
-                          ? 'bg-emerald-950/30 border-emerald-500 ring-2 ring-emerald-500/20'
-                          : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="inline-flex items-center gap-1 bg-cyan-500/20 text-cyan-300 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
-                          <Flame className="w-3 h-3 text-cyan-400" />
-                          Junior &amp; Open
-                        </span>
-                        <div
-                          className={`w-5 h-5 rounded-full border flex items-center justify-center ${
-                            presetTemplate === 'OPEN_JUNIOR_SENIOR'
-                              ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                              : 'border-slate-700'
-                          }`}
-                        >
-                          {presetTemplate === 'OPEN_JUNIOR_SENIOR' && <Check className="w-3 h-3 font-bold" />}
-                        </div>
-                      </div>
-
-                      <h4 className="text-base font-bold text-white mb-1">Open Junior &amp; Senior Knockout Preset</h4>
-                      <p className="text-xs text-slate-300 mb-4 leading-relaxed">
-                        Junior age groups (U13, U15, U17, U19) plus Open Men&apos;s, Women&apos;s, and Mixed doubles.
-                      </p>
-
-                      <div className="space-y-1.5 text-[11px] text-slate-400 bg-slate-900/60 p-3 rounded-xl border border-slate-800/80">
-                        <div className="flex justify-between">
-                          <span>8 Junior Singles (Boys &amp; Girls U13-U19):</span>
-                          <strong className="text-white">₹1,000 / entry</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>4 Junior Doubles (U15, U17, U19):</span>
-                          <strong className="text-white">₹1,800 / team</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>5 Open Senior Events (MS, WS, MD, WD, XD):</span>
-                          <strong className="text-white">₹1,500 – ₹3,000</strong>
-                        </div>
-                        <div className="flex justify-between pt-1 border-t border-slate-800 text-cyan-400 font-semibold">
-                          <span>Draw Sizes:</span>
-                          <span>16, 32, 64 knockouts</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end pt-4">
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(2)}
-                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-md flex items-center gap-2 transition-all"
-                    >
-                      <span>Continue to Details</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 2: EVENT DETAILS */}
-              {currentStep === 2 && (
                 <div className="space-y-5">
                   <div>
-                    <h3 className="text-lg font-extrabold text-white mb-1">Event Details &amp; Schedule</h3>
-                    <p className="text-xs text-slate-400">
-                      Configure your tournament title, venue, and registration cutoff date.
+                    <h2 className="text-base font-bold text-white">1. Format, Details &amp; UPI</h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Pick your tournament format, event dates, and payment UPI IDs.
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Format Selector */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-slate-300">
+                      Tournament Format *
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setTournamentFormat('KNOCKOUT')}
+                        className={`p-4 rounded-xl border text-left transition space-y-2 min-h-[88px] ${
+                          tournamentFormat === 'KNOCKOUT'
+                            ? 'bg-emerald-500/10 border-emerald-500'
+                            : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                            <GitBranch className="w-4 h-4" />
+                            Knockout
+                          </span>
+                          {tournamentFormat === 'KNOCKOUT' && (
+                            <Check className="w-4 h-4 text-emerald-400" />
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          Single-elimination bracket draws with seeding, BYEs, and prefilled Open +
+                          Veteran categories.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setTournamentFormat('LEAGUE')}
+                        className={`p-4 rounded-xl border text-left transition space-y-2 min-h-[88px] ${
+                          tournamentFormat === 'LEAGUE'
+                            ? 'bg-emerald-500/10 border-emerald-500'
+                            : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-400">
+                            <Grid3X3 className="w-4 h-4" />
+                            League
+                          </span>
+                          {tournamentFormat === 'LEAGUE' && (
+                            <Check className="w-4 h-4 text-emerald-400" />
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          Round-robin pool stages or league standings with customizable divisions and
+                          minimum entry thresholds.
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Basic Info & Dates */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Tournament Title *</label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Title *
+                      </label>
                       <input
                         type="text"
                         required
-                        placeholder="e.g., Summer Open Badminton Championship 2027"
+                        placeholder="Summer Open Badminton Championship 2027"
                         value={title}
-                        onChange={(e) => handleTitleChange(e.target.value)}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2.5 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
+                        onChange={(e) => {
+                          setTitle(e.target.value);
+                          setSlug(makeSlug(e.target.value));
+                        }}
+                        className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
                       />
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
-                        URL Slug (Public Page Link) *
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        URL Slug *
                       </label>
-                      <div className="flex items-center bg-slate-950 rounded-xl border border-slate-800 focus-within:border-emerald-500 overflow-hidden px-3.5 py-2">
-                        <span className="text-xs text-slate-400 select-none font-mono">shuttlepro.org/t/</span>
+                      <div className="min-h-[44px] flex items-center bg-slate-950 rounded-xl border border-slate-800 focus-within:border-emerald-500 px-3.5 py-2">
+                        <span className="text-xs text-slate-500 font-mono">/t/</span>
                         <input
                           type="text"
                           required
                           value={slug}
-                          onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, ''))}
+                          onChange={(e) =>
+                            setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, ''))
+                          }
                           placeholder="your-tournament-slug"
                           className="w-full bg-transparent text-emerald-400 font-mono text-xs focus:outline-none pl-1"
                         />
                       </div>
                     </div>
 
-                    {/* Venue Name */}
-                    <div className="sm:col-span-1">
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
                         Venue Name *
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder="e.g., Sportyzo Badminton Academy"
+                        placeholder="Sportyzo Badminton Academy"
                         value={venueName}
                         onChange={(e) => setVenueName(e.target.value)}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2.5 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
+                        className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
                       />
                     </div>
 
-                    {/* City (Editable manually or auto-filled) */}
-                    <div className="sm:col-span-1">
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
                         City *
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder="e.g., Gurgaon"
+                        placeholder="Gurgaon"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2.5 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
+                        className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
                       />
                     </div>
 
-                    {/* Area / Full Address with OpenStreetMap Autocomplete */}
                     <div className="sm:col-span-2">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-bold text-slate-300">
-                          Area / Full Address (OpenStreetMap Autocomplete) *
-                        </label>
-                        <span className="text-[10px] text-emerald-400 font-mono">
-                          Free • Zero Cloud Billing
-                        </span>
-                      </div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Address *
+                      </label>
                       <LocationAutocomplete
                         value={venueAddress}
                         onChange={(val) => setVenueAddress(val)}
@@ -647,254 +579,260 @@ function CreateOrCloneTournamentWizardInner() {
                         placeholder="Type area, landmark, or street address..."
                         required
                       />
-
-                      {/* Detected Coordinates Badge & Google Maps Link */}
-                      {latitude !== null && longitude !== null && (
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px]">
-                          <div className="flex items-center gap-1.5 text-slate-400">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                            <span>
-                              GPS: <strong className="text-white font-mono">{latitude.toFixed(4)}, {longitude.toFixed(4)}</strong>
-                            </span>
-                          </div>
-                          {googleMapsUrl && (
-                            <a
-                              href={googleMapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-semibold transition"
-                            >
-                              <span>View on Google Maps</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
+                      {latitude !== null && longitude !== null && googleMapsUrl && (
+                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
+                          <span className="font-mono">
+                            {latitude.toFixed(4)}, {longitude.toFixed(4)}
+                          </span>
+                          <a
+                            href={googleMapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+                          >
+                            View Map <ExternalLink className="w-3 h-3" />
+                          </a>
                         </div>
                       )}
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Start Date *</label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Start Date *
+                      </label>
                       <input
                         type="date"
                         required
                         value={startDate}
                         onChange={(e) => setStartDate(e.target.value)}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 focus:border-emerald-500 text-xs focus:outline-none"
+                        className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none focus:border-emerald-500"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">End Date *</label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        End Date *
+                      </label>
                       <input
                         type="date"
                         required
                         value={endDate}
                         onChange={(e) => setEndDate(e.target.value)}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 focus:border-emerald-500 text-xs focus:outline-none"
+                        className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none focus:border-emerald-500"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Registration Deadline *</label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Registration Deadline *
+                      </label>
                       <input
                         type="datetime-local"
                         required
                         value={registrationDeadline}
                         onChange={(e) => setRegistrationDeadline(e.target.value)}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 focus:border-emerald-500 text-xs focus:outline-none"
+                        className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none focus:border-emerald-500"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">
-                        Age Cutoff Date (Veterans &amp; Juniors) *
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
+                        Age Cutoff Date *
                       </label>
                       <input
                         type="date"
                         required
                         value={ageCutoffDate}
                         onChange={(e) => setAgeCutoffDate(e.target.value)}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 focus:border-emerald-500 text-xs focus:outline-none"
+                        className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none focus:border-emerald-500"
                       />
-                      <span className="text-[10px] text-slate-400 block mt-1">
-                        Calculates exact player age (e.g., Dec 31 of competition year).
-                      </span>
                     </div>
                   </div>
 
-                  <div className="flex justify-between pt-4 border-t border-slate-800">
+                  {/* UPI IDs & Entry Limits */}
+                  <div className="pt-2 border-t border-slate-800 space-y-3.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Organizer UPI IDs *
+                      </label>
+                      {upiIds.length > 0 && (
+                        <div className="space-y-1.5 mb-2.5">
+                          {upiIds.map((u, i) => (
+                            <div
+                              key={i}
+                              className="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-xl border border-slate-800 text-xs font-mono"
+                            >
+                              <span className="text-emerald-400 truncate">{u}</span>
+                              <button
+                                type="button"
+                                onClick={() => setUpiIds(upiIds.filter((_, idx) => idx !== i))}
+                                className="min-h-[44px] px-2 text-slate-400 hover:text-rose-400"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          placeholder="academy@icici"
+                          value={newUpiInput}
+                          onChange={(e) => setNewUpiInput(e.target.value)}
+                          className="flex-1 min-h-[44px] bg-slate-950 text-white px-3 py-2 rounded-xl border border-slate-800 text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (newUpiInput.trim() && !upiIds.includes(newUpiInput.trim())) {
+                              setUpiIds([...upiIds, newUpiInput.trim()]);
+                              setNewUpiInput('');
+                            }
+                          }}
+                          className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">
+                          Max Non-Mixed Events / Player
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={10}
+                          value={maxNonMixed}
+                          onChange={(e) => setMaxNonMixed(Number(e.target.value) || 3)}
+                          className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">
+                          Max Mixed Events / Player
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={5}
+                          value={maxMixed}
+                          onChange={(e) => setMaxMixed(Number(e.target.value) || 0)}
+                          className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-2 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={handleGoToStep2}
+                      className="min-h-[44px] w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-5 py-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 transition"
+                    >
+                      <span>Next: Categories</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {currentStep === 2 && (
+                <div className="space-y-5">
+                  <TournamentCategoriesStep
+                    format={tournamentFormat}
+                    categories={categories}
+                    onChange={setCategories}
+                  />
+
+                  <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-4 border-t border-slate-800">
                     <button
                       type="button"
                       onClick={() => setCurrentStep(1)}
-                      className="px-4 py-2 bg-slate-800 text-slate-300 hover:text-white rounded-xl text-xs font-bold"
+                      className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold"
                     >
                       Back
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCurrentStep(3)}
-                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-md flex items-center gap-2 transition-all"
+                      onClick={handleGoToStep3}
+                      className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-5 py-2.5 rounded-xl inline-flex items-center justify-center gap-1.5"
                     >
-                      <span>Continue to UPI &amp; Rules</span>
+                      <span>Next: Review ({selectedCategories.length} Categories)</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* STEP 3: UPI IDS & RULES */}
               {currentStep === 3 && (
-                <div className="space-y-5">
-                  <div>
-                    <h3 className="text-lg font-extrabold text-white mb-1">Zero-Fee UPI Setup &amp; Rules</h3>
-                    <p className="text-xs text-slate-400">
-                      Entries pay directly to your tournament UPI ID with 0% payment gateway deductions.
-                    </p>
-                  </div>
+                <div className="space-y-4">
+                  <h2 className="text-base font-bold text-white">3. Review &amp; Publish</h2>
+                  <dl className="bg-slate-950 border border-slate-800 rounded-xl p-4 divide-y divide-slate-800/70 text-xs">
+                    <div className="flex justify-between gap-2 py-2">
+                      <dt className="text-slate-400">Format</dt>
+                      <dd className="text-emerald-400 font-bold">{tournamentFormat}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2 py-2">
+                      <dt className="text-slate-400">Title</dt>
+                      <dd className="text-white font-bold text-right">{title || 'Untitled'}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2 py-2">
+                      <dt className="text-slate-400">Slug</dt>
+                      <dd className="text-emerald-400 font-mono truncate">/t/{slug || 'slug'}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2 py-2">
+                      <dt className="text-slate-400">Venue</dt>
+                      <dd className="text-white text-right">
+                        {venueName || 'TBD'} ({city || 'City'})
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 py-2">
+                      <dt className="text-slate-400">Dates</dt>
+                      <dd className="text-white">
+                        {startDate} – {endDate}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 py-2">
+                      <dt className="text-slate-400">Age Cutoff</dt>
+                      <dd className="text-white font-mono">{ageCutoffDate}</dd>
+                    </div>
+                    <div className="flex justify-between gap-2 py-2">
+                      <dt className="text-slate-400">Primary UPI</dt>
+                      <dd className="text-emerald-400 font-mono">
+                        {getEffectiveUpis()[0] || 'Not set'}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2 pt-2">
+                      <dt className="text-slate-400">Selected Categories</dt>
+                      <dd className="text-white font-bold">{selectedCategories.length} active</dd>
+                    </div>
+                  </dl>
 
-                  {/* UPI IDS LIST */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1.5">Direct UPI IDs *</label>
-                    <div className="space-y-2 mb-3">
-                      {upiIds.map((u, i) => (
-                        <div key={i} className="flex items-center justify-between bg-slate-950 px-3 py-2 rounded-xl border border-slate-800 text-xs font-mono">
-                          <span className="text-emerald-400">{u}</span>
-                          {upiIds.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => setUpiIds(upiIds.filter((_, idx) => idx !== i))}
-                              className="text-slate-400 hover:text-rose-400 font-bold"
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </div>
+                  <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                    <div className="text-xs font-bold text-slate-300">Category Summary</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedCategories.map((c) => (
+                        <span
+                          key={c.idKey}
+                          className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-200"
+                        >
+                          <strong className="text-emerald-400 font-mono">{c.code}</strong> • ₹
+                          {c.entry_fee} • Min {c.min_entries_required}
+                        </span>
                       ))}
                     </div>
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Add another UPI ID (e.g. academy@icici)"
-                        value={newUpiInput}
-                        onChange={(e) => setNewUpiInput(e.target.value)}
-                        className="flex-1 bg-slate-950 text-white px-3 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (newUpiInput.trim() && !upiIds.includes(newUpiInput.trim())) {
-                            setUpiIds([...upiIds, newUpiInput.trim()]);
-                            setNewUpiInput('');
-                          }
-                        }}
-                        className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl"
-                      >
-                        Add UPI
-                      </button>
-                    </div>
                   </div>
 
-                  {/* MULTI-EVENT LIMITS */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Max Non-Mixed Categories / Player</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
-                        value={maxNonMixed}
-                        onChange={(e) => setMaxNonMixed(Number(e.target.value))}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none"
-                      />
-                      <span className="text-[10px] text-slate-400 block mt-1">Default 3 non-mixed events per phone number.</span>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Max Mixed Categories / Player</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={5}
-                        value={maxMixed}
-                        onChange={(e) => setMaxMixed(Number(e.target.value))}
-                        className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none"
-                      />
-                      <span className="text-[10px] text-slate-400 block mt-1">Default 1 mixed event per phone number.</span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between pt-4 border-t border-slate-800">
+                  <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-4 border-t border-slate-800">
                     <button
                       type="button"
                       onClick={() => setCurrentStep(2)}
-                      className="px-4 py-2 bg-slate-800 text-slate-300 hover:text-white rounded-xl text-xs font-bold"
-                    >
-                      Back
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(4)}
-                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-md flex items-center gap-2 transition-all"
-                    >
-                      <span>Review &amp; Publish</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 4: REVIEW & PUBLISH */}
-              {currentStep === 4 && (
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="text-lg font-extrabold text-white mb-1">Review &amp; Launch Championship</h3>
-                    <p className="text-xs text-slate-400">
-                      Confirm event architecture before making the registration storefront live.
-                    </p>
-                  </div>
-
-                  <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
-                    <div className="flex justify-between pb-2 border-b border-slate-800">
-                      <span className="text-slate-400">Championship Title:</span>
-                      <strong className="text-white text-sm font-black">{title || 'Untitled'}</strong>
-                    </div>
-
-                    <div className="flex justify-between pb-2 border-b border-slate-800">
-                      <span className="text-slate-400">Storefront URL:</span>
-                      <span className="text-emerald-400 font-mono font-bold">shuttlepro.org/t/{slug || 'slug'}</span>
-                    </div>
-
-                    <div className="flex justify-between pb-2 border-b border-slate-800">
-                      <span className="text-slate-400">Template / Architecture:</span>
-                      <span className="text-cyan-400 font-bold">
-                        {presetTemplate === 'VETERANS_37' ? 'Veterans Badminton 37-Category Preset' : 'Open Junior & Senior'}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between pb-2 border-b border-slate-800">
-                      <span className="text-slate-400">Tournament Dates:</span>
-                      <span className="text-white font-medium">{startDate} to {endDate}</span>
-                    </div>
-
-                    <div className="flex justify-between pb-2 border-b border-slate-800">
-                      <span className="text-slate-400">Age Cutoff Date:</span>
-                      <span className="text-white font-mono font-bold">{ageCutoffDate}</span>
-                    </div>
-
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Primary UPI Receiving ID:</span>
-                      <span className="text-emerald-400 font-mono font-bold">
-                        {upiIds[0] || newUpiInput.trim() || 'Not set'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between pt-4 border-t border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(3)}
-                      className="px-4 py-2 bg-slate-800 text-slate-300 hover:text-white rounded-xl text-xs font-bold"
+                      className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold"
                     >
                       Back
                     </button>
@@ -902,52 +840,35 @@ function CreateOrCloneTournamentWizardInner() {
                       type="button"
                       onClick={handleCreateSubmit}
                       disabled={submitting}
-                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm px-8 py-3 rounded-xl shadow-lg shadow-emerald-500/25 flex items-center gap-2 transition-all disabled:opacity-50"
+                      className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-6 py-2.5 rounded-xl transition disabled:opacity-50"
                     >
-                      {submitting ? (
-                        <>
-                          <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                          <span>Generating Categories &amp; Publishing...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          <span>Publish Tournament Live</span>
-                        </>
-                      )}
+                      {submitting ? 'Publishing...' : 'Publish Tournament'}
                     </button>
                   </div>
                 </div>
               )}
             </div>
-          )}
-
-          {/* ========================================================================= */}
-          {/* MODE B: 1-CLICK PAST TOURNAMENT CLONER */}
-          {/* ========================================================================= */}
-          {wizardMode === 'CLONE' && (
-            <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-xl space-y-6">
+          ) : (
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-8 space-y-5">
               <div>
-                <div className="inline-flex items-center gap-1.5 bg-emerald-500/10 text-emerald-400 px-3 py-1 rounded-full text-xs font-bold mb-2">
-                  <Zap className="w-3.5 h-3.5" />
-                  1-Click Full Architecture Duplicate
-                </div>
-                <h3 className="text-xl font-extrabold text-white mb-1">Clone a Past Tournament</h3>
-                <p className="text-xs text-slate-400">
-                  Instantly duplicates all 37 age categories, entry fee tiers, prize brackets, and rules from an existing tournament.
+                <h2 className="text-base font-bold text-white">Clone Existing Tournament</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Copy all categories, fees, and rules into a new tournament.
                 </p>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">Select Source Tournament *</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Source Tournament *
+                  </label>
                   <select
                     value={selectedCloneSourceSlug}
                     onChange={(e) => setSelectedCloneSourceSlug(e.target.value)}
-                    className="w-full bg-slate-950 text-white px-3.5 py-2.5 rounded-xl border border-slate-800 focus:border-emerald-500 text-xs sm:text-sm font-medium focus:outline-none"
+                    className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2.5 rounded-xl border border-slate-800 text-sm focus:outline-none focus:border-emerald-500"
                   >
                     {existingTournaments.length === 0 ? (
-                      <option value="">No tournaments available to clone yet</option>
+                      <option value="">No tournaments available to clone</option>
                     ) : (
                       existingTournaments.map((t) => (
                         <option key={t.id} value={t.slug}>
@@ -959,68 +880,82 @@ function CreateOrCloneTournamentWizardInner() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">New Tournament Title *</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    New Title *
+                  </label>
                   <input
                     type="text"
                     required
                     value={cloneTitle}
-                    onChange={(e) => handleCloneTitleChange(e.target.value)}
-                    className="w-full bg-slate-950 text-white px-3.5 py-2.5 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
+                    onChange={(e) => {
+                      setCloneTitle(e.target.value);
+                      setCloneSlug(makeSlug(e.target.value));
+                    }}
+                    className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-sm focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">New URL Slug *</label>
-                  <div className="flex items-center bg-slate-950 rounded-xl border border-slate-800 focus-within:border-emerald-500 overflow-hidden px-3.5 py-2">
-                    <span className="text-xs text-slate-400 select-none font-mono">shuttlepro.org/t/</span>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    New Slug *
+                  </label>
+                  <div className="min-h-[44px] flex items-center bg-slate-950 rounded-xl border border-slate-800 focus-within:border-emerald-500 px-3.5 py-2">
+                    <span className="text-xs text-slate-500 font-mono">/t/</span>
                     <input
                       type="text"
                       required
                       value={cloneSlug}
-                      onChange={(e) => setCloneSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, ''))}
+                      onChange={(e) =>
+                        setCloneSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, ''))
+                      }
                       className="w-full bg-transparent text-emerald-400 font-mono text-xs focus:outline-none pl-1"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">New Start Date</label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Start Date
+                    </label>
                     <input
                       type="date"
                       value={cloneStartDate}
                       onChange={(e) => setCloneStartDate(e.target.value)}
-                      className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none"
+                      className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">New End Date</label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      End Date
+                    </label>
                     <input
                       type="date"
                       value={cloneEndDate}
                       onChange={(e) => setCloneEndDate(e.target.value)}
-                      className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none"
+                      className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">New Registration Deadline</label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Registration Deadline
+                    </label>
                     <input
                       type="datetime-local"
                       value={cloneDeadline}
                       onChange={(e) => setCloneDeadline(e.target.value)}
-                      className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none"
+                      className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">New Age Cutoff Date</label>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Age Cutoff Date
+                    </label>
                     <input
                       type="date"
                       value={cloneCutoffDate}
                       onChange={(e) => setCloneCutoffDate(e.target.value)}
-                      className="w-full bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs focus:outline-none"
+                      className="w-full min-h-[44px] bg-slate-950 text-white px-3.5 py-2 rounded-xl border border-slate-800 text-xs"
                     />
                   </div>
                 </div>
@@ -1030,20 +965,10 @@ function CreateOrCloneTournamentWizardInner() {
                 <button
                   type="button"
                   onClick={handleCloneSubmit}
-                  disabled={submitting}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm px-8 py-3 rounded-xl shadow-lg shadow-emerald-500/25 flex items-center gap-2 transition-all disabled:opacity-50"
+                  disabled={submitting || existingTournaments.length === 0}
+                  className="min-h-[44px] w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-6 py-2.5 rounded-xl transition disabled:opacity-50"
                 >
-                  {submitting ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                      <span>Cloning 37 Categories &amp; Rules...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4" />
-                      <span>Clone Tournament Now</span>
-                    </>
-                  )}
+                  {submitting ? 'Cloning...' : 'Clone Tournament'}
                 </button>
               </div>
             </div>
@@ -1054,7 +979,7 @@ function CreateOrCloneTournamentWizardInner() {
   );
 }
 
-export default function CreateOrCloneTournamentWizard() {
+export default function CreateTournamentPage() {
   return (
     <OrganizerAuthGuard>
       <CreateOrCloneTournamentWizardInner />

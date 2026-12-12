@@ -29,6 +29,7 @@ async def check_player_eligibility(payload: EligibilityCheckRequest):
         cutoff=payload.cutoff_date,
         event_type=payload.event_type,
         min_individual_age=payload.min_individual_age,
+        max_individual_age=payload.max_individual_age,
         min_combined_age=payload.min_combined_age,
         p1_dob=payload.player1_dob,
         p2_dob=payload.player2_dob

@@ -95,3 +95,124 @@ async def test_tournament_clone_and_status_toggle(client, organizer_auth, sample
         )
         assert st_res.status_code == 200, st_res.text
         assert st_res.json()["status"] == next_status
+
+
+@pytest.mark.asyncio
+async def test_tournament_format_max_age_and_min_entries_alert(client, organizer_auth):
+    tag = uuid.uuid4().hex[:6]
+    # Invalid format rejected
+    bad_fmt = await client.post(
+        "/api/v1/admin/tournaments",
+        json={
+            "title": f"Bad Format {tag}",
+            "slug": f"bad-fmt-{tag}",
+            "venue": "Court Arena",
+            "city": "Gurgaon",
+            "start_date": "2027-10-10",
+            "end_date": "2027-10-12",
+            "registration_deadline": "2027-10-05T23:59:59Z",
+            "age_cutoff_date": "2027-12-31",
+            "upi_ids": ["arena@upi"],
+            "format": "INVALID_FORMAT",
+        },
+        headers=organizer_auth["headers"],
+    )
+    assert bad_fmt.status_code == 400
+
+    slug = f"league-cup-{tag}"
+    create_res = await client.post(
+        "/api/v1/admin/tournaments",
+        json={
+            "title": f"League Cup {tag}",
+            "slug": slug,
+            "venue": "League Indoor Arena",
+            "city": "Gurgaon",
+            "start_date": "2027-10-10",
+            "end_date": "2027-10-12",
+            "registration_deadline": "2027-10-05T23:59:59Z",
+            "age_cutoff_date": "2027-12-31",
+            "upi_ids": ["league@upi"],
+            "format": "LEAGUE",
+            "categories": [
+                {
+                    "code": "MS_CAP40",
+                    "name": "Men's Singles Under 40",
+                    "event_type": "SINGLES",
+                    "gender_rule": "MALE",
+                    "min_individual_age": None,
+                    "max_individual_age": 40,
+                    "entry_fee": 1500.0,
+                    "min_entries_required": 2,
+                }
+            ],
+        },
+        headers=organizer_auth["headers"],
+    )
+    assert create_res.status_code == 201, create_res.text
+    created = create_res.json()
+    assert created["format"] == "LEAGUE"
+    cat = created["categories"][0]
+    assert cat["min_individual_age"] == 0
+    assert cat["max_individual_age"] == 40
+    assert cat["min_entries_required"] == 2
+
+    # Player older than max_individual_age (born 1980 -> age 47 > 40) is rejected
+    overage_res = await client.post(
+        f"/api/v1/tournaments/{slug}/register",
+        json={
+            "primary_player_name": "Too Old Player",
+            "primary_phone": f"98{uuid.uuid4().int % 100000000:08d}",
+            "primary_dob": "1980-05-01",
+            "primary_city": "Gurgaon",
+            "primary_gender": "MALE",
+            "upi_id_used": "league@upi",
+            "utr_number": f"OVERAGE{uuid.uuid4().hex[:6].upper()}",
+            "categories": [{"category_id": cat["id"], "category_code": "MS_CAP40"}],
+        },
+        headers={"x-skip-rate-limit": "true"},
+    )
+    assert overage_res.status_code == 400
+    assert "maximum allowed 40" in overage_res.json()["detail"].lower()
+
+    # Register 2 eligible players (ages 22 and 35 -> both <= 40)
+    pay_ids = []
+    for idx, dob in enumerate(("2005-03-15", "1992-07-20"), start=1):
+        reg = await client.post(
+            f"/api/v1/tournaments/{slug}/register",
+            json={
+                "primary_player_name": f"Player {idx}",
+                "primary_phone": f"9{idx}{uuid.uuid4().int % 100000000:08d}",
+                "primary_dob": dob,
+                "primary_city": "Gurgaon",
+                "primary_gender": "MALE",
+                "upi_id_used": "league@upi",
+                "utr_number": f"LEAGUE{idx}{uuid.uuid4().hex[:5].upper()}",
+                "categories": [{"category_id": cat["id"], "category_code": "MS_CAP40"}],
+            },
+            headers={"x-skip-rate-limit": "true"},
+        )
+        assert reg.status_code == 201, reg.text
+        pay_ids.append(reg.json()["payment_id"])
+
+    # Before payment approval: confirmed_count=0 < min_entries_required=2 -> RISK
+    dash1 = (
+        await client.get(f"/api/v1/admin/tournaments/{slug}/dashboard", headers=organizer_auth["headers"])
+    ).json()
+    assert dash1["tournament"]["format"] == "LEAGUE"
+    assert dash1["category_breakdown"][0]["alert_badge"] == "RISK"
+    assert dash1["category_breakdown"][0]["min_entries_required"] == 2
+
+    # Approve both payments -> confirmed_count=2 >= min_entries_required=2 -> FORMING
+    for pid in pay_ids:
+        app_res = await client.post(
+            f"/api/v1/admin/payments/{pid}/approve",
+            headers=organizer_auth["headers"],
+        )
+        assert app_res.status_code == 200, app_res.text
+
+    dash2 = (
+        await client.get(f"/api/v1/admin/tournaments/{slug}/dashboard", headers=organizer_auth["headers"])
+    ).json()
+    assert dash2["category_breakdown"][0]["confirmed_count"] == 2
+    assert dash2["category_breakdown"][0]["alert_badge"] == "FORMING"
+

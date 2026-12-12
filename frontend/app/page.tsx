@@ -1,34 +1,24 @@
 'use client';
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Trophy,
   Calendar,
   MapPin,
-  Users,
-  CheckCircle2,
   Clock,
-  Sparkles,
   ArrowRight,
   Shield,
-  Layers,
-  Activity,
   Search,
-  Filter,
   PlusCircle,
-  Copy,
-  Flame,
-  Award,
-  ChevronRight,
-  Check,
-  Zap,
-  Globe,
-  SlidersHorizontal
+  RefreshCw,
 } from 'lucide-react';
 import { fetchTournaments, Tournament } from '@/lib/api';
-import { formatDate, formatCurrency } from '@/lib/utils';
+import { formatDate, formatFriendlyError } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
+import { TournamentStatusBadge } from '@/components/StatusBadge';
+import LoadingState from '@/components/LoadingState';
+import InlineAlert from '@/components/InlineAlert';
 
 export default function PlatformDiscoveryHomePage() {
   const { isOrganizer, isPlayer } = useAuth();
@@ -41,248 +31,225 @@ export default function PlatformDiscoveryHomePage() {
 
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'DRAWS_LIVE' | 'COMPLETED'>('ALL');
 
-  useEffect(() => {
-    async function load() {
-      try {
-        setLoading(true);
-        const data = await fetchTournaments();
-        setTournaments(data);
-      } catch (err) {
-        console.error('Failed to load tournaments:', err);
-      } finally {
-        setLoading(false);
-      }
+  const loadTournaments = useCallback(async () => {
+    try {
+      setLoading(true);
+      setLoadError(null);
+      const data = await fetchTournaments();
+      setTournaments(data);
+    } catch (err: any) {
+      console.error('Failed to load tournaments:', err);
+      setLoadError(formatFriendlyError(err, 'Unable to load tournaments right now.'));
+    } finally {
+      setLoading(false);
     }
-    load();
   }, []);
 
-  // Cities extracted from loaded tournaments + standard hubs
+  useEffect(() => {
+    loadTournaments();
+  }, [loadTournaments]);
+
   const cities = useMemo(() => {
-    const list = ['ALL', 'Gurgaon', 'New Delhi', 'Noida', 'Bangalore', 'Mumbai'];
-    return list;
-  }, []);
+    const dynamic = Array.from(
+      new Set(tournaments.map((t) => (t.city || '').trim()).filter(Boolean))
+    );
+    const defaults = ['Gurgaon', 'New Delhi', 'Noida', 'Bangalore', 'Mumbai'];
+    return ['ALL', ...Array.from(new Set([...dynamic, ...defaults]))];
+  }, [tournaments]);
 
-  // Filtered tournament list
   const filteredTournaments = useMemo(() => {
     return tournaments.filter((t) => {
-      // Status filter
-      if (statusFilter !== 'ALL' && t.status !== statusFilter) {
-        return false;
-      }
-      // City filter
+      if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+
       if (selectedCity !== 'ALL') {
-        const cityLower = (t.city || '').toLowerCase();
-        const venueLower = (t.venue || '').toLowerCase();
-        const venueNameLower = (t.venue_name || '').toLowerCase();
-        const titleLower = (t.title || '').toLowerCase();
         const target = selectedCity.toLowerCase();
-        if (
-          !cityLower.includes(target) &&
-          !venueLower.includes(target) &&
-          !venueNameLower.includes(target) &&
-          !titleLower.includes(target)
-        ) {
-          return false;
-        }
+        const matches =
+          (t.city || '').toLowerCase().includes(target) ||
+          (t.venue || '').toLowerCase().includes(target) ||
+          (t.venue_name || '').toLowerCase().includes(target) ||
+          (t.title || '').toLowerCase().includes(target);
+        if (!matches) return false;
       }
-      // Search query
+
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchTitle = (t.title || '').toLowerCase().includes(q);
-        const matchVenue = (t.venue || '').toLowerCase().includes(q);
-        const matchSlug = (t.slug || '').toLowerCase().includes(q);
-        if (!matchTitle && !matchVenue && !matchSlug) return false;
+        const matches =
+          (t.title || '').toLowerCase().includes(q) ||
+          (t.venue || '').toLowerCase().includes(q) ||
+          (t.city || '').toLowerCase().includes(q) ||
+          (t.slug || '').toLowerCase().includes(q);
+        if (!matches) return false;
       }
       return true;
     });
   }, [tournaments, statusFilter, selectedCity, searchQuery]);
 
-  // Aggregate Stats (strictly derived from live PostgreSQL tournaments)
   const stats = useMemo(() => {
     const totalTournaments = tournaments.length;
     const totalCategories = tournaments.reduce((acc, t) => acc + (t.categories?.length || 0), 0);
     const uniqueCitiesCount = new Set(
       tournaments.map((t) => (t.city || '').trim().toLowerCase()).filter(Boolean)
     ).size;
-    return {
-      tournamentsCount: `${totalTournaments}`,
-      categoriesCount: `${totalCategories}`,
-      citiesCount: `${uniqueCitiesCount}`
-    };
+    return { totalTournaments, totalCategories, uniqueCitiesCount };
   }, [tournaments]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white">
-      {/* 1. TOP ANNOUNCEMENT TICKER */}
-      <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-700 text-white text-xs py-2 px-4 text-center font-medium flex items-center justify-center gap-2 shadow-inner">
-        <Sparkles className="w-3.5 h-3.5 animate-pulse text-amber-300" />
-        <span>India&apos;s National Badminton Tournament Portal: Veteran Age Cutoffs, 1-Click Multi-Category Checkout &amp; Courtside Live Scoring</span>
-        <span className="hidden md:inline bg-black/20 rounded-full px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider">Zero Gateway Fees</span>
-      </div>
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      {/* Compact Header & Search */}
+      <section className="border-b border-slate-800/80 bg-slate-900/50 py-8 sm:py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+          <div className="max-w-2xl space-y-2">
+            <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+              Badminton Tournaments &amp; Draws
+            </h1>
+            <p className="text-sm sm:text-base text-slate-400">
+              Browse active events, verify age eligibility, register online, and track live draws.
+            </p>
+          </div>
 
-      {/* 2. MARATHON-PORTAL STYLE HERO SECTION */}
-      <section className="relative overflow-hidden pt-12 pb-16 md:pt-16 md:pb-24 border-b border-slate-800 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-emerald-900/20 via-transparent to-transparent pointer-events-none" />
-        <div className="absolute top-1/4 right-5 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-10 left-5 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="text-center max-w-3xl mx-auto">
-            <div className="inline-flex items-center gap-2 bg-slate-800/90 border border-slate-700/80 rounded-full px-3.5 py-1.5 text-xs font-semibold text-emerald-300 mb-6 shadow-sm">
-              <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-              <span>Official Badminton Championship Directory 2026–2027</span>
+          <div className="flex flex-col sm:flex-row gap-2.5 max-w-3xl">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search tournament, venue, or city..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full min-h-[44px] bg-slate-950 text-white pl-10 pr-4 py-2.5 rounded-xl border border-slate-800 focus:border-emerald-500 focus:outline-none text-sm placeholder:text-slate-500"
+              />
             </div>
 
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-tight sm:leading-none mb-6">
-              Compete in India&apos;s <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 bg-clip-text text-transparent">Premier Badminton</span> Tournaments
-            </h1>
+            <div className="flex gap-2">
+              <select
+                aria-label="Filter by city"
+                value={selectedCity}
+                onChange={(e) => setSelectedCity(e.target.value)}
+                className="flex-1 sm:flex-none min-h-[44px] bg-slate-950 text-white px-3.5 py-2.5 rounded-xl border border-slate-800 focus:border-emerald-500 text-sm focus:outline-none"
+              >
+                {cities.map((c) => (
+                  <option key={c} value={c}>
+                    {c === 'ALL' ? 'All Cities' : c}
+                  </option>
+                ))}
+              </select>
 
-            <p className="text-slate-300 text-base sm:text-lg mb-8 leading-relaxed max-w-2xl mx-auto">
-              Find verified veteran, junior, and open badminton championships. Precise cutoff age checks, 1-click multi-category checkout, and courtside live score tracking.
-            </p>
-
-            {/* SEARCH & DISCOVERY BAR */}
-            <div className="bg-slate-900/90 border border-slate-700/80 p-2 sm:p-2.5 rounded-2xl shadow-2xl max-w-2xl mx-auto mb-10 flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="Search by tournament name, venue, or academy..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-800/80 text-white pl-11 pr-4 py-2.5 rounded-xl border border-slate-700/60 focus:border-emerald-500 focus:outline-none text-sm placeholder:text-slate-400 transition-colors"
-                />
-              </div>
-
-              <div className="flex gap-2">
-                <select
-                  value={selectedCity}
-                  onChange={(e) => setSelectedCity(e.target.value)}
-                  className="bg-slate-800/80 text-white px-3 py-2.5 rounded-xl border border-slate-700/60 focus:border-emerald-500 text-xs sm:text-sm font-medium focus:outline-none"
-                >
-                  {cities.map((c) => (
-                    <option key={c} value={c}>
-                      {c === 'ALL' ? 'All Hubs' : c}
-                    </option>
-                  ))}
-                </select>
-
+              {(searchQuery || selectedCity !== 'ALL' || statusFilter !== 'ALL') && (
                 <button
+                  type="button"
                   onClick={() => {
                     setSearchQuery('');
                     setSelectedCity('ALL');
                     setStatusFilter('ALL');
                   }}
-                  className="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl border border-slate-700 transition-colors"
+                  className="min-h-[44px] px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition"
                 >
                   Reset
                 </button>
-              </div>
+              )}
             </div>
+          </div>
 
-            {/* QUICK STATS COUNTERS */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 max-w-4xl mx-auto">
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
-                <div className="text-xl sm:text-2xl font-black text-emerald-400">{stats.tournamentsCount}</div>
-                <div className="text-[11px] text-slate-400 font-medium uppercase tracking-wider mt-0.5">Active Tournaments</div>
-              </div>
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
-                <div className="text-xl sm:text-2xl font-black text-cyan-400">{stats.categoriesCount}</div>
-                <div className="text-[11px] text-slate-400 font-medium uppercase tracking-wider mt-0.5">Live Categories</div>
-              </div>
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
-                <div className="text-xl sm:text-2xl font-black text-teal-400">{stats.citiesCount}</div>
-                <div className="text-[11px] text-slate-400 font-medium uppercase tracking-wider mt-0.5">Host Cities</div>
-              </div>
-              <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-center">
-                <div className="text-xl sm:text-2xl font-black text-amber-400">0% Gateway Fee</div>
-                <div className="text-[11px] text-slate-400 font-medium uppercase tracking-wider mt-0.5">Direct UPI Pay</div>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+            <span>
+              <strong className="text-white font-bold">{stats.totalTournaments}</strong> Tournaments
+            </span>
+            <span className="text-slate-700">•</span>
+            <span>
+              <strong className="text-white font-bold">{stats.totalCategories}</strong> Categories
+            </span>
+            <span className="text-slate-700">•</span>
+            <span>
+              <strong className="text-white font-bold">{stats.uniqueCitiesCount}</strong> Cities
+            </span>
+            <span className="text-slate-700">•</span>
+            <span className="text-emerald-400 font-medium">Direct UPI (0% fee)</span>
           </div>
         </div>
       </section>
 
-      {/* 4. TOURNAMENT SHOWCASE GRID */}
-      <section className="py-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1">
-        {/* FILTERS TOOLBAR */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 pb-4 border-b border-slate-800">
-          <div>
-            <h2 className="text-2xl font-black text-white flex items-center gap-2">
-              <Activity className="w-6 h-6 text-emerald-400" />
-              <span>Championships &amp; Tournaments</span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Showing {filteredTournaments.length} tournament{filteredTournaments.length === 1 ? '' : 's'} matching criteria
-            </p>
+      {/* Tournament Grid */}
+      <section className="py-6 sm:py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
+          <div className="text-sm text-slate-400">
+            Showing <strong className="text-white">{filteredTournaments.length}</strong>{' '}
+            tournament{filteredTournaments.length === 1 ? '' : 's'}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-slate-400 mr-1 flex items-center gap-1">
-              <Filter className="w-3.5 h-3.5" /> Status:
-            </span>
-            {(['ALL', 'OPEN', 'DRAWS_LIVE', 'COMPLETED'] as const).map((st) => (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {([
+              { id: 'ALL', label: 'All' },
+              { id: 'OPEN', label: 'Open' },
+              { id: 'DRAWS_LIVE', label: 'Draws Live' },
+              { id: 'COMPLETED', label: 'Completed' },
+            ] as const).map((st) => (
               <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${
-                  statusFilter === st
-                    ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                key={st.id}
+                type="button"
+                onClick={() => setStatusFilter(st.id)}
+                className={`min-h-[44px] sm:min-h-[36px] text-xs px-3.5 py-2 rounded-xl font-semibold whitespace-nowrap transition ${
+                  statusFilter === st.id
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
                 }`}
               >
-                {st === 'ALL' && 'All Statuses'}
-                {st === 'OPEN' && '🟢 Open for Reg'}
-                {st === 'DRAWS_LIVE' && '🔴 Live Draws'}
-                {st === 'COMPLETED' && '🏆 Completed'}
+                {st.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* LOADING STATE */}
-        {loading && (
-          <div className="py-20 text-center">
-            <div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-            <p className="text-sm text-slate-400 font-medium">Fetching active tournament catalog...</p>
+        {loading && <LoadingState label="Loading tournaments..." />}
+
+        {!loading && loadError && (
+          <div className="py-10 px-6 bg-slate-900/60 rounded-2xl border border-slate-800 max-w-lg mx-auto text-center space-y-4">
+            <InlineAlert variant="error" className="text-left">
+              {loadError}
+            </InlineAlert>
+            <button
+              type="button"
+              onClick={loadTournaments}
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold rounded-xl transition"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Retry Loading
+            </button>
           </div>
         )}
 
-        {/* EMPTY STATE */}
-        {!loading && filteredTournaments.length === 0 && (
-          <div className="py-16 text-center bg-slate-900/40 rounded-2xl border border-slate-800/80 p-8">
-            <Trophy className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+        {!loading && !loadError && filteredTournaments.length === 0 && (
+          <div className="py-12 px-6 text-center bg-slate-900/50 rounded-2xl border border-slate-800">
+            <Trophy className="w-10 h-10 text-slate-600 mx-auto mb-3" />
             {tournaments.length === 0 ? (
               <>
-                <h3 className="text-lg font-bold text-white mb-1">No live tournaments right now</h3>
-                <p className="text-sm text-slate-400 max-w-md mx-auto mb-6">
-                  Are you an organizer? Create a tournament to open registrations and publish draws.
+                <h2 className="text-base font-bold text-white mb-1">No tournaments available yet</h2>
+                <p className="text-xs text-slate-400 max-w-md mx-auto mb-5">
+                  Organizers can create a tournament to open registrations and publish draws.
                 </p>
                 <Link
                   href={hostTournamentHref}
-                  className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold px-4 py-2.5 rounded-xl transition-all"
+                  className="min-h-[44px] inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold px-5 py-2.5 rounded-xl transition"
                 >
                   <PlusCircle className="w-4 h-4" />
                   <span>
                     {isPlayer
                       ? 'Switch to Organizer to Host'
                       : isOrganizer
-                      ? 'Create a Tournament'
+                      ? 'Create Tournament'
                       : 'Host a Tournament'}
                   </span>
                 </Link>
               </>
             ) : (
               <>
-                <h3 className="text-lg font-bold text-white mb-1">No matching tournaments found</h3>
-                <p className="text-sm text-slate-400 max-w-md mx-auto mb-6">
-                  We couldn&apos;t find any tournament matching &quot;{searchQuery || selectedCity}&quot;. Try clearing filters or create a new event!
+                <h2 className="text-base font-bold text-white mb-1">No matching tournaments</h2>
+                <p className="text-xs text-slate-400 max-w-md mx-auto mb-5">
+                  Try clearing your search or changing the city and status filters.
                 </p>
                 <button
                   type="button"
@@ -291,192 +258,138 @@ export default function PlatformDiscoveryHomePage() {
                     setSelectedCity('ALL');
                     setStatusFilter('ALL');
                   }}
-                  className="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-4 py-2 rounded-xl border border-slate-700 transition-all"
+                  className="min-h-[44px] px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl border border-slate-700 transition"
                 >
-                  <span>Clear Filters</span>
+                  Clear Filters
                 </button>
               </>
             )}
           </div>
         )}
 
-        {/* TOURNAMENT CARDS GRID */}
-        {!loading && filteredTournaments.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {!loading && !loadError && filteredTournaments.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredTournaments.map((tourney) => {
-              const isOpen = tourney.status === 'OPEN';
-              const isLive = tourney.status === 'DRAWS_LIVE';
-              const isCompleted = tourney.status === 'COMPLETED';
-              const catCount = tourney.categories?.length || 0;
+              const categories = tourney.categories || [];
+              const catCount = categories.length;
 
               return (
-                <div
+                <article
                   key={tourney.id}
-                  className="bg-slate-900/80 border border-slate-800 hover:border-emerald-500/50 rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl hover:shadow-emerald-500/10 transition-all flex flex-col group"
+                  className="bg-slate-900/80 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 flex flex-col justify-between gap-5 transition min-w-0"
                 >
-                  {/* CARD BANNER / STATUS HEADER */}
-                  <div className="p-4 bg-gradient-to-r from-slate-850 to-slate-900 border-b border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      {isOpen && (
-                        <span className="inline-flex items-center gap-1.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          Registration Open
-                        </span>
-                      )}
-                      {isLive && (
-                        <span className="inline-flex items-center gap-1.5 bg-rose-500/15 border border-rose-500/30 text-rose-400 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-ping" />
-                          Draws Live &amp; On Court
-                        </span>
-                      )}
-                      {isCompleted && (
-                        <span className="inline-flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                          <Trophy className="w-3 h-3 text-amber-400" />
-                          Concluded
-                        </span>
-                      )}
+                  <div className="space-y-3.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <TournamentStatusBadge status={tourney.status} />
+                      <span className="text-xs text-slate-400 shrink-0">
+                        {catCount} {catCount === 1 ? 'category' : 'categories'}
+                      </span>
                     </div>
 
-                    <span className="text-[11px] font-mono text-slate-400 font-medium">
-                      {catCount} Categories
-                    </span>
-                  </div>
+                    <h2 className="text-lg font-bold text-white leading-snug line-clamp-2">
+                      {tourney.title}
+                    </h2>
 
-                  {/* CARD BODY */}
-                  <div className="p-5 flex-1 flex flex-col justify-between">
-                    <div>
-                      <h3 className="text-lg font-black text-white group-hover:text-emerald-400 transition-colors line-clamp-2 leading-snug mb-3">
-                        {tourney.title}
-                      </h3>
-
-                      <div className="space-y-2 text-xs text-slate-300 mb-5">
-                        <div className="flex items-start gap-2">
-                          <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                          <div className="flex-1 min-w-0">
-                            <span className="line-clamp-1">{tourney.venue_name || tourney.venue}</span>
-                            {tourney.city && (
-                              <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                                {tourney.city}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <Calendar className="w-4 h-4 text-teal-400 shrink-0" />
-                          <span>
-                            {formatDate(tourney.start_date)} – {formatDate(tourney.end_date)}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <Clock className="w-4 h-4 text-cyan-400 shrink-0" />
-                          <span>
-                            Age Cutoff:{' '}
-                            <strong className="text-white font-mono">{formatDate(tourney.age_cutoff_date)}</strong>
-                          </span>
-                        </div>
+                    <div className="space-y-2 text-xs text-slate-300">
+                      <div className="flex items-start gap-2">
+                        <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span className="line-clamp-1">
+                          {tourney.venue_name || tourney.venue}
+                          {tourney.city &&
+                          !(tourney.venue_name || tourney.venue || '')
+                            .toLowerCase()
+                            .includes(tourney.city.toLowerCase())
+                            ? `, ${tourney.city}`
+                            : ''}
+                        </span>
                       </div>
 
-                      {/* CATEGORY CHIPS PREVIEW */}
-                      <div className="bg-slate-950/60 rounded-xl p-3 border border-slate-800/80 mb-5">
-                        <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1.5 flex items-center justify-between">
-                          <span>Categories Preview</span>
-                          <span className="text-emerald-400 font-semibold">BWF Rules</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {(tourney.categories || []).slice(0, 4).map((cat) => (
-                            <span
-                              key={cat.id || cat.code}
-                              className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 text-[11px] font-mono font-medium"
-                            >
-                              {cat.code}
-                            </span>
-                          ))}
-                          {catCount > 4 && (
-                            <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 text-[11px] font-mono font-bold">
-                              +{catCount - 4} more
-                            </span>
-                          )}
-                          {catCount === 0 && (
-                            <span className="text-[11px] text-slate-500 italic">No categories configured</span>
-                          )}
-                        </div>
+                      <div className="flex items-center gap-2 text-slate-400">
+                        <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
+                        <span>
+                          {formatDate(tourney.start_date)} – {formatDate(tourney.end_date)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-slate-400">
+                        <Clock className="w-4 h-4 text-slate-400 shrink-0" />
+                        <span>Cutoff: {formatDate(tourney.age_cutoff_date)}</span>
                       </div>
                     </div>
 
-                    {/* ACTION BUTTONS */}
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800/80">
-                      <Link
-                        href={`/t/${tourney.slug}`}
-                        className="w-full flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs py-2.5 px-3 rounded-xl transition-all text-center shadow-md shadow-emerald-500/10"
-                      >
-                        <span>Register Now</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
-
-                      <Link
-                        href={`/t/${tourney.slug}/draws`}
-                        className="w-full flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs py-2.5 px-3 rounded-xl transition-all text-center border border-slate-700"
-                      >
-                        <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Live Draws</span>
-                      </Link>
-                    </div>
+                    {catCount > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {categories.slice(0, 4).map((cat) => (
+                          <span
+                            key={cat.id || cat.code}
+                            className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-300 text-[11px] font-mono"
+                          >
+                            {cat.code}
+                          </span>
+                        ))}
+                        {catCount > 4 && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[11px] font-mono">
+                            +{catCount - 4}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-800/80">
+                    <Link
+                      href={`/t/${tourney.slug}`}
+                      className="min-h-[44px] flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-3 rounded-xl transition"
+                    >
+                      <span>Register</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                    <Link
+                      href={`/t/${tourney.slug}/draws`}
+                      className="min-h-[44px] flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs px-3 rounded-xl border border-slate-700 transition"
+                    >
+                      <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Draws</span>
+                    </Link>
+                  </div>
+                </article>
               );
             })}
           </div>
         )}
       </section>
 
-      {/* 5. ORGANIZER CTA BANNER */}
-      <section className="bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 border-t border-slate-800 py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-slate-900/90 border border-emerald-500/30 rounded-3xl p-8 sm:p-12 relative overflow-hidden shadow-2xl">
-            <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none translate-x-10 translate-y-10">
-              <Trophy className="w-96 h-96 text-emerald-400" />
-            </div>
+      {/* Subtle Organizer Footer CTA */}
+      <section className="border-t border-slate-800/80 bg-slate-900/40 py-8 sm:py-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-white">Organizing a tournament?</h2>
+            <p className="text-xs sm:text-sm text-slate-400">
+              Set up categories, accept direct UPI payments, and publish seeded knockout draws.
+            </p>
+          </div>
 
-            <div className="max-w-2xl relative z-10">
-              <div className="inline-flex items-center gap-2 bg-emerald-500/20 text-emerald-300 rounded-full px-3 py-1 text-xs font-bold mb-4">
-                <Zap className="w-3.5 h-3.5 text-amber-300" />
-                <span>Organizer Self-Service Portal</span>
-              </div>
-
-              <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight mb-4">
-                Host Your Tournament in Under 60 Seconds
-              </h2>
-
-              <p className="text-slate-300 text-sm sm:text-base mb-8 leading-relaxed">
-                Clone past tournament configurations with all 37 categories, auto-generate seeded knockout brackets with club separation, and give your umpires courtside phone scoring.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-4">
-                <Link
-                  href={hostTournamentHref}
-                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm px-6 py-3 rounded-xl shadow-lg shadow-emerald-500/20 flex items-center gap-2 transition-all hover:scale-105"
-                >
-                  <PlusCircle className="w-4 h-4" />
-                  <span>
-                    {isPlayer
-                      ? 'Switch to Organizer Account'
-                      : isOrganizer
-                      ? 'Create / Clone Tournament'
-                      : 'Host a Tournament'}
-                  </span>
-                </Link>
-
-                <Link
-                  href={adminDashboardHref}
-                  className="bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm px-5 py-3 rounded-xl border border-slate-700 flex items-center gap-2 transition-colors"
-                >
-                  <Shield className="w-4 h-4 text-emerald-400" />
-                  <span>Organizer Dashboard</span>
-                </Link>
-              </div>
-            </div>
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href={hostTournamentHref}
+              className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl inline-flex items-center justify-center gap-2 transition"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>
+                {isPlayer
+                  ? 'Switch to Organizer'
+                  : isOrganizer
+                  ? 'Create Tournament'
+                  : 'Host Tournament'}
+              </span>
+            </Link>
+            <Link
+              href={adminDashboardHref}
+              className="min-h-[44px] bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-xl border border-slate-700 inline-flex items-center justify-center gap-2 transition"
+            >
+              <Shield className="w-4 h-4 text-emerald-400" />
+              <span>Organizer Console</span>
+            </Link>
           </div>
         </div>
       </section>

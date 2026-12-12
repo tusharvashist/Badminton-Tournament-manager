@@ -19,6 +19,7 @@ export interface Tournament {
   upi_ids: string[];
   max_non_mixed_events: number;
   max_mixed_events: number;
+  format?: 'KNOCKOUT' | 'LEAGUE' | string;
   status: 'DRAFT' | 'OPEN' | 'DRAWS_LIVE' | 'COMPLETED';
   categories?: Category[];
 }
@@ -30,10 +31,12 @@ export interface Category {
   name: string;
   event_type: 'SINGLES' | 'DOUBLES' | 'MIXED_DOUBLES';
   gender_rule: 'MALE' | 'FEMALE' | 'MIXED' | 'OPEN';
-  min_individual_age: number;
+  min_individual_age?: number | null;
+  max_individual_age?: number | null;
   min_combined_age?: number | null;
   entry_fee: number;
   draw_size: number;
+  min_entries_required?: number;
   prize_tiers?: Record<string, any>;
   confirmed_entries?: number;
   entry_count?: number;
@@ -53,10 +56,12 @@ export interface AdminCategoryBreakdown {
   code: string;
   name: string;
   event_type: string;
-  min_individual_age: number;
+  min_individual_age?: number | null;
+  max_individual_age?: number | null;
   min_combined_age?: number | null;
   entry_fee: number;
   draw_size: number;
+  min_entries_required?: number;
   confirmed_count: number;
   pending_count: number;
   total_count: number;
@@ -242,6 +247,7 @@ export interface DrawBracketResponse {
   category_code: string;
   category_name: string;
   bracket_size: number;
+  total_entries?: number;
   rounds: BracketRound[];
   is_published?: boolean;
 }
@@ -673,6 +679,7 @@ export interface PlayerRegistrationItem {
   player1_dob?: string | null;
   tournament_age_cutoff_date?: string | null;
   min_individual_age?: number;
+  max_individual_age?: number | null;
   min_combined_age?: number | null;
   club_or_pool_group?: string | null;
   seed_rank?: number | null;
@@ -844,7 +851,43 @@ export async function organizerRegister(fullName: string, email: string, phone: 
   return registerAccount({ role: 'organizer', full_name: fullName, email, phone, password });
 }
 
-export async function createTournament(data: any, token?: string): Promise<any> {
+export interface CreateCategoryPayload {
+  code: string;
+  name: string;
+  event_type: 'SINGLES' | 'DOUBLES' | 'MIXED_DOUBLES';
+  gender_rule: 'MALE' | 'FEMALE' | 'MIXED';
+  min_individual_age: number | null;
+  max_individual_age: number | null;
+  min_combined_age: number | null;
+  entry_fee: number;
+  draw_size?: number;
+  min_entries_required: number;
+}
+
+export interface CreateTournamentPayload {
+  title: string;
+  slug: string;
+  venue?: string;
+  venue_name?: string;
+  venue_address?: string;
+  city?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  google_maps_url?: string | null;
+  start_date: string;
+  end_date: string;
+  registration_deadline: string;
+  age_cutoff_date: string;
+  upi_ids: string[];
+  max_non_mixed_events: number;
+  max_mixed_events: number;
+  format: 'KNOCKOUT' | 'LEAGUE';
+  status?: string;
+  categories?: CreateCategoryPayload[];
+  preset_template?: string | null;
+}
+
+export async function createTournament(data: CreateTournamentPayload | any, token?: string): Promise<any> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const res = await fetch(`${BASE_URL}/api/v1/admin/tournaments`, {

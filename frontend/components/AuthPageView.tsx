@@ -4,7 +4,6 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  Trophy,
   ArrowLeft,
   Mail,
   Lock,
@@ -12,15 +11,14 @@ import {
   Phone,
   ArrowRight,
   ShieldCheck,
-  Sparkles,
-  AlertCircle,
-  CheckCircle2,
   MapPin,
   Calendar,
-  Tag
+  Tag,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { INDIAN_STATES, getSuggestedCitiesForState } from '@/lib/indianLocations';
+import InlineAlert from '@/components/InlineAlert';
+import { formatFriendlyError } from '@/lib/utils';
 
 interface AuthPageViewProps {
   initialMode?: 'LOGIN' | 'REGISTER';
@@ -50,25 +48,21 @@ function AuthPageViewInner({
   const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>(initialMode);
   const [role, setRole] = useState<'player' | 'organizer'>(resolvedInitialRole);
 
-  // Login form state
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // Register shared state
   const [registerName, setRegisterName] = useState('');
   const [registerEmail, setRegisterEmail] = useState('');
   const [registerPhone, setRegisterPhone] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
   const [registerConfirmPassword, setRegisterConfirmPassword] = useState('');
 
-  // Player-specific fields
   const [playerDob, setPlayerDob] = useState('1988-06-15');
   const [playerGender, setPlayerGender] = useState<'MALE' | 'FEMALE'>('MALE');
   const [playerState, setPlayerState] = useState('Haryana');
   const [playerCity, setPlayerCity] = useState('Gurgaon');
   const [playerClub, setPlayerClub] = useState('');
 
-  // UI state
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -111,10 +105,10 @@ function AuthPageViewInner({
     setLoading(true);
     try {
       const authUser = await login(loginEmail.trim(), loginPassword, role);
-      setSuccessMsg('Logged in successfully! Redirecting...');
+      setSuccessMsg('Signed in. Redirecting...');
       router.replace(resolvePostAuthTarget(authUser.role));
     } catch (err: any) {
-      setErrorMsg(err.message || 'Login failed. Please verify your email and password.');
+      setErrorMsg(formatFriendlyError(err, 'Invalid email or password.'));
     } finally {
       setLoading(false);
     }
@@ -130,7 +124,7 @@ function AuthPageViewInner({
       return;
     }
     if (registerPassword.length < 6) {
-      setErrorMsg('Password must be at least 6 characters long.');
+      setErrorMsg('Password must be at least 6 characters.');
       return;
     }
 
@@ -152,10 +146,10 @@ function AuthPageViewInner({
             }
           : {}),
       });
-      setSuccessMsg('Account created successfully! Redirecting...');
+      setSuccessMsg('Account created. Redirecting...');
       router.replace(resolvePostAuthTarget(authUser.role));
     } catch (err: any) {
-      setErrorMsg(err.message || 'Registration failed. Please check details or try another email.');
+      setErrorMsg(formatFriendlyError(err, 'Registration failed. Please check your details.'));
     } finally {
       setLoading(false);
     }
@@ -164,100 +158,72 @@ function AuthPageViewInner({
   const suggestedCities = getSuggestedCitiesForState(playerState);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between selection:bg-emerald-500 selection:text-black">
-      {/* Top Bar */}
-      <div className="border-b border-slate-800 bg-slate-900/60">
-        <div className="max-w-7xl mx-auto px-4 h-12 flex items-center justify-between text-xs">
-          <Link
-            href="/"
-            className="flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors font-semibold"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Tournaments
-          </Link>
-          <div className="flex items-center gap-1.5 text-slate-400">
-            {role === 'player' ? (
-              <>
-                <User className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Player Account Portal</span>
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Organizer Portal</span>
-              </>
-            )}
-          </div>
-        </div>
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <div className="max-w-lg w-full mx-auto px-4 pt-6">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white font-semibold transition"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to Tournaments
+        </Link>
       </div>
 
-      {/* Main Form Container */}
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-lg bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur relative overflow-hidden">
-          <div className="absolute -top-24 -right-24 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-          {/* Heading */}
-          <div className="text-center mb-5">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold mb-3">
-              <Sparkles className="w-3.5 h-3.5" />
-              ShuttlePro Dual-Role Access
-            </div>
-            <h1 className="text-2xl font-black text-white">
+      <main className="flex-1 flex items-center justify-center px-4 py-8">
+        <div className="w-full max-w-lg bg-slate-900/90 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl space-y-5">
+          <div className="text-center space-y-1">
+            <h1 className="text-2xl font-extrabold text-white">
               {mode === 'LOGIN'
                 ? role === 'player'
                   ? 'Player Sign In'
                   : 'Organizer Sign In'
                 : role === 'player'
-                ? 'Sign Up as Player'
-                : 'Sign Up as Organizer'}
+                ? 'Player Sign Up'
+                : 'Organizer Sign Up'}
             </h1>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-slate-400">
               {role === 'player'
-                ? 'Save your profile, auto-fill entries, track UTR approvals & view matches.'
-                : 'Host tournaments with BWF seeded draws and automated UPI verification.'}
+                ? 'Access your profile, registrations, and upcoming matches.'
+                : 'Create tournaments, verify payments, and manage draws.'}
             </p>
           </div>
 
-          {/* Player Switching Banner */}
           {isPlayer && role === 'organizer' && (
-            <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                You are currently signed in as a Player. Sign in or sign up as an Organizer below to host tournaments.
-              </span>
-            </div>
+            <InlineAlert variant="warning">
+              You are signed in as a player. Sign in or sign up as an organizer to host tournaments.
+            </InlineAlert>
           )}
 
-          {/* Role Toggle Tab */}
-          <div className="grid grid-cols-2 p-1 bg-slate-950 border border-slate-800 rounded-xl mb-4">
+          {/* Role Toggle */}
+          <div className="grid grid-cols-2 p-1 bg-slate-950 border border-slate-800 rounded-xl text-xs font-semibold">
             <button
               type="button"
               onClick={() => handleRoleSwitch('player')}
-              className={`py-2.5 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 ${
+              className={`min-h-[44px] py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
                 role === 'player'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
               <User className="w-3.5 h-3.5" />
-              I am a Player
+              Player
             </button>
             <button
               type="button"
               onClick={() => handleRoleSwitch('organizer')}
-              className={`py-2.5 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 ${
+              className={`min-h-[44px] py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
                 role === 'organizer'
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              I am an Organizer
+              Organizer
             </button>
           </div>
 
-          {/* Sign In / Register Mode Switcher */}
-          <div className="flex p-1 bg-slate-950 border border-slate-800 rounded-xl mb-6">
+          {/* Mode Toggle */}
+          <div className="grid grid-cols-2 p-1 bg-slate-950 border border-slate-800 rounded-xl text-xs font-semibold">
             <button
               type="button"
               onClick={() => {
@@ -265,9 +231,9 @@ function AuthPageViewInner({
                 setErrorMsg(null);
                 setSuccessMsg(null);
               }}
-              className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
+              className={`min-h-[44px] py-2 rounded-lg transition ${
                 mode === 'LOGIN'
-                  ? 'bg-emerald-500 text-slate-950 shadow-md'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -280,9 +246,9 @@ function AuthPageViewInner({
                 setErrorMsg(null);
                 setSuccessMsg(null);
               }}
-              className={`flex-1 py-2 text-xs font-bold rounded-lg transition ${
+              className={`min-h-[44px] py-2 rounded-lg transition ${
                 mode === 'REGISTER'
-                  ? 'bg-emerald-500 text-slate-950 shadow-md'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -290,28 +256,13 @@ function AuthPageViewInner({
             </button>
           </div>
 
-          {/* Alerts */}
-          {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-start gap-2.5 mb-5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+          {errorMsg && <InlineAlert variant="error">{errorMsg}</InlineAlert>}
+          {successMsg && <InlineAlert variant="success">{successMsg}</InlineAlert>}
 
-          {successMsg && (
-            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-start gap-2.5 mb-5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{successMsg}</span>
-            </div>
-          )}
-
-          {/* Sign In Form */}
           {mode === 'LOGIN' ? (
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                  Email Address
-                </label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Email</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input
@@ -320,15 +271,13 @@ function AuthPageViewInner({
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     placeholder={role === 'player' ? 'player@example.com' : 'organizer@example.com'}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
-                  Password
-                </label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Password</label>
                 <div className="relative">
                   <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input
@@ -336,8 +285,8 @@ function AuthPageViewInner({
                     required
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                    placeholder="••••••••"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -345,18 +294,17 @@ function AuthPageViewInner({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-emerald-500/50 text-slate-950 font-black text-xs uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-sm transition flex items-center justify-center gap-2"
               >
-                {loading ? 'Authenticating...' : `Sign In as ${role === 'player' ? 'Player' : 'Organizer'}`}
+                <span>{loading ? 'Signing in...' : `Sign In as ${role === 'player' ? 'Player' : 'Organizer'}`}</span>
                 {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
           ) : (
-            /* Sign Up Form */
             <form onSubmit={handleRegister} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                  {role === 'player' ? 'Player Full Name *' : 'Organizer / Academy Name *'}
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  {role === 'player' ? 'Full Name *' : 'Organizer / Club Name *'}
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -366,16 +314,14 @@ function AuthPageViewInner({
                     value={registerName}
                     onChange={(e) => setRegisterName(e.target.value)}
                     placeholder={role === 'player' ? 'Vikram Sharma' : 'Delhi Badminton Club'}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                    Email Address *
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Email *</label>
                   <div className="relative">
                     <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                     <input
@@ -384,15 +330,13 @@ function AuthPageViewInner({
                       value={registerEmail}
                       onChange={(e) => setRegisterEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                    Phone Number *
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Phone *</label>
                   <div className="relative">
                     <Phone className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                     <input
@@ -401,7 +345,7 @@ function AuthPageViewInner({
                       value={registerPhone}
                       onChange={(e) => setRegisterPhone(e.target.value)}
                       placeholder="9876543210"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -411,7 +355,7 @@ function AuthPageViewInner({
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">
                         Date of Birth *
                       </label>
                       <div className="relative">
@@ -421,36 +365,32 @@ function AuthPageViewInner({
                           required
                           value={playerDob}
                           onChange={(e) => setPlayerDob(e.target.value)}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition"
+                          className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                        Gender *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">Gender *</label>
                       <select
                         value={playerGender}
                         onChange={(e) => setPlayerGender(e.target.value as 'MALE' | 'FEMALE')}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
                       >
-                        <option value="MALE">Male (MS / MD)</option>
-                        <option value="FEMALE">Female (WS / WD)</option>
+                        <option value="MALE">Male</option>
+                        <option value="FEMALE">Female</option>
                       </select>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                        State / UT *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">State *</label>
                       <select
                         required
                         value={playerState}
                         onChange={(e) => setPlayerState(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 transition"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
                       >
                         {INDIAN_STATES.map((st) => (
                           <option key={st} value={st}>
@@ -461,9 +401,7 @@ function AuthPageViewInner({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                        City *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">City *</label>
                       <div className="relative">
                         <MapPin className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                         <input
@@ -472,8 +410,8 @@ function AuthPageViewInner({
                           list="auth-page-player-cities"
                           value={playerCity}
                           onChange={(e) => setPlayerCity(e.target.value)}
-                          placeholder="e.g. Gurgaon"
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                          placeholder="Gurgaon"
+                          className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                         />
                         <datalist id="auth-page-player-cities">
                           {suggestedCities.map((c) => (
@@ -485,8 +423,8 @@ function AuthPageViewInner({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                      Club / Academy Name
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Club / Academy (Optional)
                     </label>
                     <div className="relative">
                       <Tag className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -495,7 +433,7 @@ function AuthPageViewInner({
                         value={playerClub}
                         onChange={(e) => setPlayerClub(e.target.value)}
                         placeholder="e.g. Surjit Badminton Academy"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
@@ -504,9 +442,7 @@ function AuthPageViewInner({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-                    Password *
-                  </label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Password *</label>
                   <div className="relative">
                     <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                     <input
@@ -515,13 +451,13 @@ function AuthPageViewInner({
                       value={registerPassword}
                       onChange={(e) => setRegisterPassword(e.target.value)}
                       placeholder="Min 6 characters"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Confirm Password *
                   </label>
                   <div className="relative">
@@ -532,7 +468,7 @@ function AuthPageViewInner({
                       value={registerConfirmPassword}
                       onChange={(e) => setRegisterConfirmPassword(e.target.value)}
                       placeholder="Repeat password"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -541,13 +477,15 @@ function AuthPageViewInner({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-emerald-500/50 text-slate-950 font-black text-xs uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 mt-2"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-sm transition flex items-center justify-center gap-2"
               >
-                {loading
-                  ? 'Creating Account...'
-                  : role === 'player'
-                  ? 'Create Player Account'
-                  : 'Create Organizer Account'}
+                <span>
+                  {loading
+                    ? 'Creating account...'
+                    : role === 'player'
+                    ? 'Create Player Account'
+                    : 'Create Organizer Account'}
+                </span>
                 {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>

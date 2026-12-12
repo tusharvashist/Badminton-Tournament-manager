@@ -1,45 +1,41 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import {
-  Users,
-  MapPin,
-  Search,
-  Tag,
-  Shield,
-  Filter,
-  UserPlus,
-  X
-} from 'lucide-react';
+import { MapPin, Search, Tag, UserPlus, X, RefreshCw } from 'lucide-react';
 import { fetchPlayersDirectory, PlayerDirectoryResponse } from '@/lib/api';
+import { formatFriendlyError } from '@/lib/utils';
+import LoadingState from '@/components/LoadingState';
+import InlineAlert from '@/components/InlineAlert';
 
 export default function PlayersDirectoryPage() {
   const [data, setData] = useState<PlayerDirectoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selectedState, setSelectedState] = useState<string>('ALL');
   const [selectedCity, setSelectedCity] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const loadPlayers = async (stateVal: string, cityVal: string, searchVal: string) => {
+  const loadPlayers = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const res = await fetchPlayersDirectory({
-        state: stateVal !== 'ALL' ? stateVal : undefined,
-        city: cityVal !== 'ALL' ? cityVal : undefined,
-        search: searchVal.trim() || undefined,
+        state: selectedState !== 'ALL' ? selectedState : undefined,
+        city: selectedCity !== 'ALL' ? selectedCity : undefined,
+        search: searchQuery.trim() || undefined,
       });
       setData(res);
-    } catch (err) {
-      console.error('Failed to load players directory:', err);
+    } catch (err: any) {
+      setError(formatFriendlyError(err, 'Unable to load players directory.'));
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedState, selectedCity, searchQuery]);
 
   useEffect(() => {
-    loadPlayers(selectedState, selectedCity, searchQuery);
-  }, [selectedState, selectedCity, searchQuery]);
+    loadPlayers();
+  }, [loadPlayers]);
 
   const handleStateClick = (st: string) => {
     setSelectedState(st);
@@ -51,182 +47,163 @@ export default function PlayersDirectoryPage() {
   const players = data?.players || [];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header Banner */}
-        <div className="p-6 rounded-3xl bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950/30 border border-slate-800 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
-              <Users className="w-3 h-3" /> Regional Player Directory
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white">
-              Registered Players by State &amp; City
-            </h1>
-            <p className="text-xs text-slate-400">
-              Browse verified badminton players segregated across Indian States, Union Territories, and Cities.
+    <div className="min-h-screen bg-slate-950 text-slate-100 py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Players Directory</h1>
+            <p className="text-xs sm:text-sm text-slate-400 mt-1">
+              Find registered athletes by state, city, or club.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href="/signup"
-              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider transition flex items-center gap-1.5 shadow-lg shadow-emerald-500/20"
-            >
-              <UserPlus className="w-4 h-4" />
-              Sign Up as Player
-            </Link>
-          </div>
+          <Link
+            href="/signup"
+            className="min-h-[44px] self-start sm:self-auto px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition inline-flex items-center gap-1.5"
+          >
+            <UserPlus className="w-4 h-4" />
+            Create Player Profile
+          </Link>
         </div>
 
-        {/* Filters & Search */}
-        <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-300 uppercase tracking-wider">
-              <Filter className="w-4 h-4 text-emerald-400" />
-              Filter by State &amp; City
-            </div>
-
-            <div className="relative w-full sm:w-80">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search player name or club..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* State Pills */}
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">States / UTs</div>
-            <div className="flex flex-wrap gap-2">
+        {/* Search & Filters */}
+        <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search player name or club..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                onClick={() => handleStateClick('ALL')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                  selectedState === 'ALL'
-                    ? 'bg-emerald-500 text-slate-950 font-black shadow-md'
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleStateClick('ALL')}
+              className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+                selectedState === 'ALL'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
+                  : 'bg-slate-950 border border-slate-800 text-slate-300 hover:text-white'
+              }`}
+            >
+              All States
+            </button>
+            {stateCounts.map((item) => (
+              <button
+                key={item.state}
+                type="button"
+                onClick={() => handleStateClick(item.state)}
+                className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition inline-flex items-center gap-1.5 ${
+                  selectedState.toLowerCase() === item.state.toLowerCase()
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'bg-slate-950 border border-slate-800 text-slate-300 hover:text-white'
                 }`}
               >
-                All States
+                <span>{item.state}</span>
+                <span className="text-[11px] opacity-75">({item.count})</span>
               </button>
-              {stateCounts.map((item) => (
-                <button
-                  key={item.state}
-                  type="button"
-                  onClick={() => handleStateClick(item.state)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                    selectedState.toLowerCase() === item.state.toLowerCase()
-                      ? 'bg-emerald-500 text-slate-950 font-black shadow-md'
-                      : 'bg-slate-950 border border-slate-800 text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <span>{item.state}</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                      selectedState.toLowerCase() === item.state.toLowerCase()
-                        ? 'bg-slate-950/20 text-slate-950'
-                        : 'bg-slate-800 text-emerald-400'
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                </button>
-              ))}
-            </div>
+            ))}
           </div>
 
-          {/* City Pills */}
           {cityCounts.length > 0 && (
-            <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Cities {selectedState !== 'ALL' ? `in ${selectedState}` : ''}
-              </div>
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-800/70">
+              <button
+                type="button"
+                onClick={() => setSelectedCity('ALL')}
+                className={`min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition ${
+                  selectedCity === 'ALL'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                    : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                All Cities
+              </button>
+              {cityCounts.map((c) => (
                 <button
+                  key={`${c.state}-${c.city}`}
                   type="button"
-                  onClick={() => setSelectedCity('ALL')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition ${
-                    selectedCity === 'ALL'
+                  onClick={() => setSelectedCity(c.city)}
+                  className={`min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition ${
+                    selectedCity.toLowerCase() === c.city.toLowerCase()
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                       : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-white'
                   }`}
                 >
-                  All Cities
+                  {c.city} ({c.count})
                 </button>
-                {cityCounts.map((c) => (
-                  <button
-                    key={`${c.state}-${c.city}`}
-                    type="button"
-                    onClick={() => setSelectedCity(c.city)}
-                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 ${
-                      selectedCity.toLowerCase() === c.city.toLowerCase()
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <MapPin className="w-3 h-3 text-emerald-400" />
-                    <span>{c.city}</span>
-                    <span className="text-[10px] text-slate-500">({c.count})</span>
-                  </button>
-                ))}
-              </div>
+              ))}
             </div>
           )}
         </div>
 
-        {/* Players Grid */}
         {loading && !data ? (
-          <div className="py-12 text-center text-sm text-slate-400">Loading players directory...</div>
+          <LoadingState label="Loading players directory..." />
+        ) : error ? (
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 text-center space-y-3 max-w-md mx-auto">
+            <InlineAlert variant="error" className="text-left">
+              {error}
+            </InlineAlert>
+            <button
+              type="button"
+              onClick={loadPlayers}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry
+            </button>
+          </div>
         ) : players.length === 0 ? (
-          <div className="p-10 rounded-2xl bg-slate-900 border border-slate-800 text-center space-y-2">
-            <p className="text-sm font-bold text-white">No players match your selected filters.</p>
-            <p className="text-xs text-slate-400">Try clearing the State, City, or Search filter.</p>
+          <div className="p-8 rounded-2xl bg-slate-900 border border-slate-800 text-center space-y-1.5">
+            <p className="text-sm font-bold text-white">No players found</p>
+            <p className="text-xs text-slate-400">Clear your filters or try a different search.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {players.map((p) => (
               <div
                 key={p.id}
-                className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 transition shadow-lg space-y-3"
+                className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3 min-w-0"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-black flex items-center justify-center">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold flex items-center justify-center shrink-0">
                       {p.full_name.charAt(0).toUpperCase()}
                     </div>
-                    <div>
-                      <h3 className="text-sm font-black text-white">{p.full_name}</h3>
-                      <div className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
-                        <MapPin className="w-3 h-3" />
-                        {p.city}, {p.state}
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold text-white truncate">{p.full_name}</h2>
+                      <div className="text-xs text-slate-400 flex items-center gap-1 truncate">
+                        <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span className="truncate">
+                          {p.city}, {p.state}
+                        </span>
                       </div>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] font-bold text-slate-300 uppercase">
+                  <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] font-semibold text-slate-300 shrink-0">
                     {p.gender}
                   </span>
                 </div>
 
-                <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between text-[11px] text-slate-400">
-                  <span className="flex items-center gap-1 truncate">
-                    <Tag className="w-3 h-3 text-amber-400 shrink-0" />
-                    {p.club_name || 'Independent Player'}
+                <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between text-xs text-slate-400 gap-2">
+                  <span className="flex items-center gap-1.5 truncate">
+                    <Tag className="w-3 h-3 text-slate-500 shrink-0" />
+                    <span className="truncate">{p.club_name || 'Independent'}</span>
                   </span>
-                  <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                    DOB: {String(p.dob).slice(0, 4)}
+                  <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                    {String(p.dob).slice(0, 4)}
                   </span>
                 </div>
               </div>

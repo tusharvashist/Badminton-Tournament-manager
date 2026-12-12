@@ -15,26 +15,32 @@ def calculate_age_on_cutoff(dob: date, cutoff: date) -> int:
 def validate_category_eligibility(
     cutoff: date,
     event_type: str,
-    min_individual_age: int,
-    min_combined_age: int | None,
+    min_individual_age: Optional[int],
+    min_combined_age: Optional[int],
     p1_dob: date,
-    p2_dob: date | None = None
+    p2_dob: Optional[date] = None,
+    max_individual_age: Optional[int] = None,
 ) -> tuple[bool, str]:
     """
     Validate category eligibility for singles, doubles, or combined veteran doubles:
-    - Verifies individual minimum ages against cutoff date.
+    - Verifies individual minimum and maximum ages against cutoff date (0/None = Open).
     - Evaluates minimum combined age sum for pairs.
     """
+    effective_min_age = min_individual_age if min_individual_age is not None else 0
     p1_age = calculate_age_on_cutoff(p1_dob, cutoff)
-    if p1_age < min_individual_age:
-        return False, f"Player 1 age ({p1_age}) is below minimum required {min_individual_age}+."
+    if effective_min_age > 0 and p1_age < effective_min_age:
+        return False, f"Player 1 age ({p1_age}) is below minimum required {effective_min_age}+."
+    if max_individual_age is not None and p1_age > max_individual_age:
+        return False, f"Player 1 age ({p1_age}) exceeds maximum allowed {max_individual_age} yrs."
 
     if event_type in ("DOUBLES", "MIXED_DOUBLES"):
         if not p2_dob:
             return False, "Partner Date of Birth is required for Doubles / Mixed Doubles."
         p2_age = calculate_age_on_cutoff(p2_dob, cutoff)
-        if p2_age < min_individual_age:
-            return False, f"Partner age ({p2_age}) is below minimum individual age {min_individual_age}+."
+        if effective_min_age > 0 and p2_age < effective_min_age:
+            return False, f"Partner age ({p2_age}) is below minimum individual age {effective_min_age}+."
+        if max_individual_age is not None and p2_age > max_individual_age:
+            return False, f"Partner age ({p2_age}) exceeds maximum allowed {max_individual_age} yrs."
         if min_combined_age and (p1_age + p2_age) < min_combined_age:
             return False, (
                 f"Combined age ({p1_age} + {p2_age} = {p1_age + p2_age}) "
@@ -90,7 +96,8 @@ def calculate_prize_tier_status(
 class EligibilityCheckRequest(BaseModel):
     category_id: Optional[str] = None
     event_type: str
-    min_individual_age: int
+    min_individual_age: Optional[int] = 0
+    max_individual_age: Optional[int] = None
     min_combined_age: Optional[int] = None
     cutoff_date: date
     player1_dob: date

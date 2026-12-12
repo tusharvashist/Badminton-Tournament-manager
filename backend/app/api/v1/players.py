@@ -137,6 +137,7 @@ async def get_my_player_dashboard(
                     min_individual_age=cat_row.min_individual_age
                     if getattr(cat_row, "min_individual_age", None) is not None
                     else 0,
+                    max_individual_age=getattr(cat_row, "max_individual_age", None),
                     min_combined_age=getattr(cat_row, "min_combined_age", None),
                     club_or_pool_group=entry_row.club_or_pool_group,
                     seed_rank=entry_row.seed_rank,

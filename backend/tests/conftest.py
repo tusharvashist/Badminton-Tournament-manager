@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import sys
 import uuid
@@ -47,6 +48,12 @@ class SQLiteTestAsyncSession:
     async def execute(self, *args, **kwargs):
         return self._sync.execute(*args, **kwargs)
 
+    async def scalar(self, *args, **kwargs):
+        return self._sync.scalar(*args, **kwargs)
+
+    async def scalars(self, *args, **kwargs):
+        return self._sync.scalars(*args, **kwargs)
+
     def add(self, instance):
         return self._sync.add(instance)
 
@@ -70,6 +77,15 @@ class SQLiteTestAsyncSession:
 
     async def close(self):
         return self._sync.close()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        if exc_type is not None:
+            self._sync.rollback()
+        self._sync.close()
+        return False
 
 
 @pytest.fixture(autouse=True)
@@ -164,6 +180,50 @@ async def async_db_session_factory():
     with expire_on_commit=False and override FastAPI's get_db dependency.
     """
     test_db_url = os.environ.get("TEST_DATABASE_URL") or "sqlite+aiosqlite:///:memory:"
+    use_sync_sqlite_fallback = (
+        test_db_url.startswith("sqlite+aiosqlite") and importlib.util.find_spec("aiosqlite") is None
+    )
+
+    if use_sync_sqlite_fallback:
+        sync_engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+
+        @event.listens_for(sync_engine, "connect")
+        def _register_fallback_sqlite_funcs(dbapi_conn, _conn_record):
+            dbapi_conn.create_function("gen_random_uuid", 0, lambda: str(uuid.uuid4()))
+            dbapi_conn.create_function(
+                "now", 0, lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            )
+
+        Base.metadata.create_all(sync_engine)
+        SyncSessionLocal = sessionmaker(bind=sync_engine, expire_on_commit=False)
+
+        def session_factory():
+            return SQLiteTestAsyncSession(SyncSessionLocal())
+
+        async def override_fallback_get_db():
+            async with session_factory() as session:
+                try:
+                    yield session
+                except Exception:
+                    await session.rollback()
+                    raise
+
+        app.dependency_overrides[get_db] = override_fallback_get_db
+        login_rate_limiter.clear()
+        register_rate_limiter.clear()
+        try:
+            yield session_factory
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+            login_rate_limiter.clear()
+            register_rate_limiter.clear()
+            sync_engine.dispose()
+        return
+
     engine_kwargs = {"echo": False, "pool_pre_ping": True}
     if test_db_url.startswith("sqlite"):
         engine_kwargs["connect_args"] = {"check_same_thread": False}

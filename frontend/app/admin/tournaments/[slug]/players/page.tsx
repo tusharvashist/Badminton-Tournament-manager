@@ -7,14 +7,11 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Clock,
   ExternalLink,
   Eye,
-  Filter,
   IndianRupee,
   RefreshCw,
   Search,
-  ShieldAlert,
   Trophy,
   Users,
   X,
@@ -29,9 +26,12 @@ import {
   fetchAdminPlayersRoster,
   reviewPayment,
 } from '@/lib/api';
+import { EntryPaymentStatusBadge, PartnerStatusBadge } from '@/components/StatusBadge';
+import InlineAlert from '@/components/InlineAlert';
+import LoadingState from '@/components/LoadingState';
+import { formatFriendlyError } from '@/lib/utils';
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
 
 function resolveMediaUrl(url?: string | null): string {
   if (!url) return '';
@@ -43,7 +43,12 @@ function resolveMediaUrl(url?: string | null): string {
 
 export default function AdminPlayersRosterPage() {
   const params = useParams();
-  const slug = (typeof params?.slug === 'string' ? params.slug : Array.isArray(params?.slug) ? params.slug[0] : '') || '';
+  const slug =
+    (typeof params?.slug === 'string'
+      ? params.slug
+      : Array.isArray(params?.slug)
+      ? params.slug[0]
+      : '') || '';
 
   const [data, setData] = useState<AdminPlayersRosterResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,7 +97,7 @@ export default function AdminPlayersRosterPage() {
       );
       setData(res);
     } catch (err: any) {
-      setError(err?.message || 'Failed to load players & fees roster');
+      setError(formatFriendlyError(err, 'Could not load players roster.'));
     } finally {
       setLoading(false);
     }
@@ -117,10 +122,10 @@ export default function AdminPlayersRosterPage() {
         rejected_entry_ids: [],
         comment: null,
       });
-      showToast('success', `Payment accepted for ${entry.player1_name} (${entry.category_code}).`);
+      showToast('success', `Accepted payment for ${entry.player1_name} (${entry.category_code}).`);
       await loadRoster();
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to approve payment.');
+      showToast('error', err?.message || 'Could not approve payment.');
     } finally {
       setActionBusyId(null);
     }
@@ -142,11 +147,11 @@ export default function AdminPlayersRosterPage() {
     setBulkBusy(true);
     try {
       const res = await bulkApproveEntries(idsToApprove);
-      showToast('success', `Approved ${res.approved_count} selected entries.`);
+      showToast('success', `Approved ${res.approved_count} entries.`);
       setSelectedEntryIds([]);
       await loadRoster();
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to bulk approve entries.');
+      showToast('error', err?.message || 'Bulk approval failed.');
     } finally {
       setBulkBusy(false);
     }
@@ -164,13 +169,13 @@ export default function AdminPlayersRosterPage() {
       });
       showToast(
         'success',
-        `Marked ${rejectModalEntry.category_code} as Payment Pending with comment for ${rejectModalEntry.player1_name}.`
+        `Marked ${rejectModalEntry.category_code} as Payment Pending for ${rejectModalEntry.player1_name}.`
       );
       setRejectModalEntry(null);
       setRejectComment('');
       await loadRoster();
     } catch (err: any) {
-      showToast('error', err?.message || 'Failed to reject entry payment.');
+      showToast('error', err?.message || 'Could not update entry payment.');
     } finally {
       setActionBusyId(null);
     }
@@ -191,152 +196,124 @@ export default function AdminPlayersRosterPage() {
     [data]
   );
 
-  const renderPaymentStatusBadge = (paymentStatus: string) => {
-    if (paymentStatus === 'APPROVED') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          Payment Accepted
-        </span>
-      );
-    }
-    if (paymentStatus === 'PAYMENT_PENDING') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 whitespace-nowrap">
-          <ShieldAlert className="w-3.5 h-3.5" />
-          Payment Pending (Rejected)
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap">
-        <Clock className="w-3.5 h-3.5" />
-        Payment Done (Verify)
-      </span>
-    );
+  const openReceipt = (entry: AdminPlayersRosterEntry) => {
+    setReceiptZoomed(false);
+    setReceiptLoadError(false);
+    setReceiptModal({
+      url: resolveMediaUrl(entry.screenshot_url),
+      playerName: entry.player1_name,
+      utr: entry.utr_number || '',
+    });
   };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+          <div className="space-y-1 min-w-0">
             <Link
               href={`/admin/tournaments/${slug}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-200 transition"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white transition"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Admin
+              Back to Console
             </Link>
-            <div className="min-w-0">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                Players &amp; Fees Roster
-              </div>
-              <h1 className="text-sm sm:text-base font-black text-white truncate">
-                {data?.tournament?.title || slug}
-              </h1>
-            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white truncate">
+              Players &amp; Fees Roster — {data?.tournament?.title || slug}
+            </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Link
               href={`/t/${slug}`}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 transition"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 transition"
             >
-              Public Page <ExternalLink className="w-3.5 h-3.5" />
+              Storefront
+              <ExternalLink className="w-3.5 h-3.5" />
             </Link>
             <button
               type="button"
               onClick={loadRoster}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition disabled:opacity-60"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
           </div>
         </div>
-      </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {toast && (
-          <div
-            className={`px-4 py-3 rounded-xl border text-sm font-semibold flex items-center justify-between gap-3 ${
-              toast.type === 'success'
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-            }`}
+          <InlineAlert
+            variant={toast.type === 'success' ? 'success' : 'error'}
+            onDismiss={() => setToast(null)}
           >
-            <span>{toast.text}</span>
-            <button type="button" onClick={() => setToast(null)}>
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+            {toast.text}
+          </InlineAlert>
         )}
 
-        {/* KPI Summary Cards */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-              <span>Total Players</span>
+        {/* Summary Cards */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Players</span>
               <Users className="w-4 h-4 text-cyan-400" />
             </div>
-            <div className="mt-2 text-2xl font-black text-white">{summary.total_unique_players}</div>
-            <div className="mt-1 text-xs text-slate-400">Unique registered athletes (incl. confirmed partners)</div>
+            <div className="mt-1.5 text-2xl font-extrabold text-white">
+              {summary.total_unique_players}
+            </div>
           </div>
 
-          <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-              <span>Total Entries</span>
+          <div className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Entries</span>
               <Trophy className="w-4 h-4 text-amber-400" />
             </div>
-            <div className="mt-2 text-2xl font-black text-white">{summary.total_entries}</div>
-            <div className="mt-1 text-xs text-slate-400">
-              All active category entries ({summary.filtered_entries} shown)
+            <div className="mt-1.5 text-2xl font-extrabold text-white">
+              {summary.total_entries}
+              <span className="text-xs font-normal text-slate-400 ml-1.5">
+                ({summary.filtered_entries} shown)
+              </span>
             </div>
           </div>
 
-          <div className="rounded-2xl bg-slate-900/90 border border-emerald-500/25 p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-emerald-300">
-              <span>Verified Fees Collected</span>
+          <div className="rounded-2xl bg-slate-900/80 border border-emerald-500/25 p-4">
+            <div className="flex items-center justify-between text-xs text-emerald-300">
+              <span>Collected</span>
               <IndianRupee className="w-4 h-4 text-emerald-400" />
             </div>
-            <div className="mt-2 text-2xl font-black text-emerald-300">
+            <div className="mt-1.5 text-2xl font-extrabold text-emerald-300">
               ₹{summary.total_collected_fees.toLocaleString('en-IN')}
             </div>
-            <div className="mt-1 text-xs text-slate-400">
-              {summary.approved_entries_count} payment-accepted entries
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {summary.approved_entries_count} approved
             </div>
           </div>
 
-          <div className="rounded-2xl bg-slate-900/90 border border-amber-500/25 p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
-              <span>Payment Pending / Rejected</span>
+          <div className="rounded-2xl bg-slate-900/80 border border-amber-500/25 p-4">
+            <div className="flex items-center justify-between text-xs text-amber-300">
+              <span>Pending / Rejected</span>
               <AlertCircle className="w-4 h-4 text-amber-400" />
             </div>
-            <div className="mt-2 text-2xl font-black text-amber-300">
+            <div className="mt-1.5 text-2xl font-extrabold text-amber-300">
               ₹{summary.total_pending_fees.toLocaleString('en-IN')}
             </div>
-            <div className="mt-1 text-xs text-slate-400">
-              {summary.payment_done_entries_count} awaiting check &bull; {summary.payment_pending_entries_count}{' '}
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {summary.payment_done_entries_count} verify • {summary.payment_pending_entries_count}{' '}
               rejected
             </div>
           </div>
         </section>
 
-        {/* Filter Controls */}
+        {/* Filter Bar */}
         <section className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider">
-              <Filter className="w-3.5 h-3.5 text-emerald-400" />
-              Filters:
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex gap-2.5">
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               aria-label="Filter by category"
-              className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none"
+              className="min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none"
             >
               <option value="">All Categories</option>
               {(data?.categories || []).map((cat) => (
@@ -350,51 +327,49 @@ export default function AdminPlayersRosterPage() {
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter by payment status"
-              className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none"
+              className="min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:border-emerald-500 focus:outline-none"
             >
               <option value="ALL">All Payment Statuses</option>
-              <option value="APPROVED">Payment Accepted (Approved)</option>
-              <option value="PAYMENT_DONE">Payment Done (Verification Pending)</option>
+              <option value="APPROVED">Payment Accepted</option>
+              <option value="PAYMENT_DONE">Payment Done (Under Review)</option>
               <option value="PAYMENT_PENDING">Payment Pending / Rejected</option>
             </select>
           </div>
 
-          <div className="relative w-full lg:w-80">
+          <div className="relative w-full lg:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search player name, phone, or UTR..."
-              className="w-full rounded-xl bg-slate-950 border border-slate-700 pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+              placeholder="Search name, phone, or UTR..."
+              className="w-full min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
         </section>
 
-        {/* Roster Table */}
+        {/* Bulk Action Bar */}
         {(selectedEntryIds.length > 0 || nonApprovedEntries.length > 0) && (
           <section className="rounded-2xl bg-slate-900/90 border border-emerald-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-slate-300">
               {selectedEntryIds.length > 0 ? (
                 <span>
-                  <strong className="text-emerald-300">{selectedEntryIds.length}</strong> entry(s) selected
-                  for approval
+                  <strong className="text-emerald-300">{selectedEntryIds.length}</strong> selected
                 </span>
               ) : (
                 <span>
-                  <strong className="text-amber-300">{nonApprovedEntries.length}</strong> non-approved
-                  entry(s) in current view
+                  <strong className="text-amber-300">{nonApprovedEntries.length}</strong> entries awaiting approval
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {selectedEntryIds.length > 0 && (
                 <>
                   <button
                     type="button"
                     disabled={bulkBusy}
                     onClick={() => handleBulkApproveSelected(selectedEntryIds)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition disabled:opacity-50"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Approve Selected ({selectedEntryIds.length})
@@ -402,7 +377,7 @@ export default function AdminPlayersRosterPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedEntryIds([])}
-                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300"
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300"
                   >
                     Clear
                   </button>
@@ -413,7 +388,7 @@ export default function AdminPlayersRosterPage() {
                   type="button"
                   disabled={bulkBusy}
                   onClick={() => handleBulkApproveSelected(nonApprovedEntries.map((e) => e.entry_id))}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-black transition disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Approve All ({nonApprovedEntries.length})
@@ -423,211 +398,280 @@ export default function AdminPlayersRosterPage() {
           </section>
         )}
 
+        {/* Roster List / Table */}
         <section className="rounded-2xl bg-slate-900/90 border border-slate-800 overflow-hidden">
           {error ? (
-            <div className="p-8 text-center space-y-2">
-              <AlertCircle className="w-8 h-8 text-rose-400 mx-auto" />
-              <div className="text-sm font-bold text-rose-300">{error}</div>
+            <div className="p-8 text-center space-y-3">
+              <InlineAlert variant="error" className="max-w-md mx-auto">
+                {error}
+              </InlineAlert>
               <button
                 type="button"
                 onClick={loadRoster}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white"
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
               >
                 Retry
               </button>
             </div>
           ) : loading && !data ? (
-            <div className="p-10 text-center text-sm text-slate-400">Loading tournament roster...</div>
+            <LoadingState label="Loading tournament roster..." />
           ) : (data?.entries?.length || 0) === 0 ? (
-            <div className="p-10 text-center space-y-2">
+            <div className="p-10 text-center space-y-1.5">
               <Users className="w-8 h-8 text-slate-600 mx-auto" />
-              <div className="text-sm font-bold text-slate-300">No entries match the current filters.</div>
-              <p className="text-xs text-slate-500">
-                Try clearing the category filter, payment status filter, or search text.
-              </p>
+              <div className="text-sm font-bold text-slate-300">No entries match your filters</div>
+              <p className="text-xs text-slate-500">Adjust category, payment status, or search text.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-800 bg-slate-950/60 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    <th className="py-3.5 px-3 w-10">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all non-approved entries"
-                        checked={
-                          nonApprovedEntries.length > 0 &&
-                          nonApprovedEntries.every((e) => selectedEntryIds.includes(e.entry_id))
-                        }
-                        onChange={(e) =>
-                          setSelectedEntryIds(
-                            e.target.checked ? nonApprovedEntries.map((x) => x.entry_id) : []
-                          )
-                        }
-                        className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500"
-                      />
-                    </th>
-                    <th className="py-3.5 px-4">Player 1</th>
-                    <th className="py-3.5 px-4">Doubles Partner</th>
-                    <th className="py-3.5 px-4">Category</th>
-                    <th className="py-3.5 px-4">Fee (₹)</th>
-                    <th className="py-3.5 px-4">UTR &amp; Receipt</th>
-                    <th className="py-3.5 px-4">Payment Status</th>
-                    <th className="py-3.5 px-4">Organizer Comment</th>
-                    <th className="py-3.5 px-4 text-right">Quick Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80 text-xs">
-                  {data?.entries.map((entry) => {
-                    const isDoubles =
-                      entry.event_type === 'DOUBLES' || entry.event_type === 'MIXED_DOUBLES';
-                    const isBusy = actionBusyId === entry.entry_id;
-                    return (
-                      <tr key={entry.entry_id} className="hover:bg-slate-800/35 transition">
-                        <td className="py-3.5 px-3 align-top">
+            <>
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y divide-slate-800">
+                {data?.entries.map((entry) => {
+                  const isDoubles =
+                    entry.event_type === 'DOUBLES' || entry.event_type === 'MIXED_DOUBLES';
+                  const isBusy = actionBusyId === entry.entry_id;
+                  return (
+                    <div key={entry.entry_id} className="p-4 space-y-3 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
                           {entry.payment_status !== 'APPROVED' ? (
                             <input
                               type="checkbox"
                               aria-label={`Select ${entry.player1_name} ${entry.category_code}`}
                               checked={selectedEntryIds.includes(entry.entry_id)}
                               onChange={() => toggleSelectEntry(entry.entry_id)}
-                              className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500 mt-0.5"
+                              className="mt-1 h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500"
                             />
                           ) : (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500/60 mt-0.5" />
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500/70 mt-1 shrink-0" />
                           )}
-                        </td>
-                        <td className="py-3.5 px-4 align-top">
-                          <div className="font-bold text-white">{entry.player1_name}</div>
-                          <div className="text-slate-400 font-mono text-[11px]">{entry.player1_phone}</div>
-                          {entry.player1_city && (
-                            <div className="text-[11px] text-slate-500">{entry.player1_city}</div>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-4 align-top">
-                          {isDoubles ? (
-                            <div className="space-y-1">
-                              <div className="font-semibold text-slate-200">
-                                {entry.player2_name || 'Partner TBA'}
-                              </div>
-                              {entry.player2_phone && (
-                                <div className="text-slate-400 font-mono text-[11px]">
-                                  {entry.player2_phone}
-                                </div>
-                              )}
-                              {entry.partner_confirmed ? (
-                                <span className="inline-block px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[10px] font-bold">
-                                  Partner Confirmed
-                                </span>
-                              ) : (
-                                <span className="inline-block px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-bold">
-                                  Partner Not Confirmed
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-500">Singles</span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-4 align-top">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-slate-800 text-emerald-300 font-black text-[11px] border border-slate-700">
-                            {entry.category_code}
-                          </span>
-                          <div className="mt-1 text-slate-300 font-medium">{entry.category_name}</div>
-                        </td>
-
-                        <td className="py-3.5 px-4 align-top font-black text-white whitespace-nowrap">
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate">{entry.player1_name}</div>
+                            <div className="text-slate-400 font-mono">{entry.player1_phone}</div>
+                          </div>
+                        </div>
+                        <span className="font-bold text-white shrink-0">
                           ₹{entry.entry_fee.toLocaleString('en-IN')}
-                        </td>
+                        </span>
+                      </div>
 
-                        <td className="py-3.5 px-4 align-top">
-                          <div className="font-mono text-slate-200 font-semibold">
-                            {entry.utr_number || '—'}
-                          </div>
-                          {entry.screenshot_url ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReceiptZoomed(false);
-                                setReceiptLoadError(false);
-                                setReceiptModal({
-                                  url: resolveMediaUrl(entry.screenshot_url),
-                                  playerName: entry.player1_name,
-                                  utr: entry.utr_number || '',
-                                });
-                              }}
-                              className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-cyan-300 transition"
-                            >
-                              <Eye className="w-3 h-3" />
-                              View Receipt
-                            </button>
-                          ) : (
-                            <div className="text-[11px] text-slate-500 mt-0.5">No screenshot</div>
-                          )}
-                        </td>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-emerald-300 font-bold">
+                          {entry.category_code}
+                        </span>
+                        <EntryPaymentStatusBadge status={entry.payment_status} />
+                        {isDoubles && <PartnerStatusBadge confirmed={entry.partner_confirmed} />}
+                      </div>
 
-                        <td className="py-3.5 px-4 align-top">
-                          {renderPaymentStatusBadge(entry.payment_status)}
-                        </td>
+                      {isDoubles && (
+                        <div className="text-slate-300">
+                          Partner: <strong>{entry.player2_name || 'TBA'}</strong>
+                          {entry.player2_phone ? ` (${entry.player2_phone})` : ''}
+                        </div>
+                      )}
 
-                        <td className="py-3.5 px-4 align-top max-w-xs">
-                          {entry.rejection_comment ? (
-                            <div className="rounded-lg bg-rose-500/10 border border-rose-500/25 px-2.5 py-1.5 text-[11px] text-rose-200">
-                              {entry.rejection_comment}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
+                        <span className="font-mono">UTR: {entry.utr_number || '—'}</span>
+                        {entry.screenshot_url && (
+                          <button
+                            type="button"
+                            onClick={() => openReceipt(entry)}
+                            className="inline-flex items-center gap-1 text-cyan-300 font-semibold hover:underline"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            View Receipt
+                          </button>
+                        )}
+                      </div>
+
+                      {entry.rejection_comment && (
+                        <InlineAlert variant="error">{entry.rejection_comment}</InlineAlert>
+                      )}
+
+                      <div className="flex items-center gap-2 pt-1">
+                        {entry.payment_status !== 'APPROVED' && (
+                          <button
+                            type="button"
+                            disabled={isBusy || !entry.payment_id}
+                            onClick={() => handleQuickApprove(entry)}
+                            className="min-h-[44px] flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition disabled:opacity-50"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {entry.payment_status !== 'PAYMENT_PENDING' && (
+                          <button
+                            type="button"
+                            disabled={isBusy || !entry.payment_id}
+                            onClick={() => {
+                              setRejectModalEntry(entry);
+                              setRejectComment(entry.rejection_comment || '');
+                            }}
+                            className="min-h-[44px] flex-1 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-semibold transition disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-800 bg-slate-950/60 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      <th className="py-3 px-3 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all non-approved entries"
+                          checked={
+                            nonApprovedEntries.length > 0 &&
+                            nonApprovedEntries.every((e) => selectedEntryIds.includes(e.entry_id))
+                          }
+                          onChange={(e) =>
+                            setSelectedEntryIds(
+                              e.target.checked ? nonApprovedEntries.map((x) => x.entry_id) : []
+                            )
+                          }
+                          className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500"
+                        />
+                      </th>
+                      <th className="py-3 px-4">Player</th>
+                      <th className="py-3 px-4">Partner</th>
+                      <th className="py-3 px-4">Category</th>
+                      <th className="py-3 px-4">Fee</th>
+                      <th className="py-3 px-4">UTR &amp; Receipt</th>
+                      <th className="py-3 px-4">Payment Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80 text-xs">
+                    {data?.entries.map((entry) => {
+                      const isDoubles =
+                        entry.event_type === 'DOUBLES' || entry.event_type === 'MIXED_DOUBLES';
+                      const isBusy = actionBusyId === entry.entry_id;
+                      return (
+                        <tr key={entry.entry_id} className="hover:bg-slate-800/30 transition">
+                          <td className="py-3.5 px-3 align-top">
+                            {entry.payment_status !== 'APPROVED' ? (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${entry.player1_name} ${entry.category_code}`}
+                                checked={selectedEntryIds.includes(entry.entry_id)}
+                                onChange={() => toggleSelectEntry(entry.entry_id)}
+                                className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500 mt-0.5"
+                              />
+                            ) : (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-500/60 mt-0.5" />
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-4 align-top">
+                            <div className="font-bold text-white">{entry.player1_name}</div>
+                            <div className="text-slate-400 font-mono text-[11px]">
+                              {entry.player1_phone}
                             </div>
-                          ) : (
-                            <span className="text-slate-500">—</span>
-                          )}
-                        </td>
+                            {entry.player1_city && (
+                              <div className="text-[11px] text-slate-500">{entry.player1_city}</div>
+                            )}
+                          </td>
 
-                        <td className="py-3.5 px-4 align-top text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            {entry.payment_status !== 'APPROVED' && (
+                          <td className="py-3.5 px-4 align-top">
+                            {isDoubles ? (
+                              <div className="space-y-1">
+                                <div className="font-semibold text-slate-200">
+                                  {entry.player2_name || 'Partner TBA'}
+                                </div>
+                                <PartnerStatusBadge confirmed={entry.partner_confirmed} />
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">Singles</span>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-4 align-top">
+                            <span className="inline-block px-2 py-0.5 rounded bg-slate-800 text-emerald-300 font-bold text-[11px] border border-slate-700">
+                              {entry.category_code}
+                            </span>
+                            <div className="mt-1 text-slate-400">{entry.category_name}</div>
+                          </td>
+
+                          <td className="py-3.5 px-4 align-top font-bold text-white whitespace-nowrap">
+                            ₹{entry.entry_fee.toLocaleString('en-IN')}
+                          </td>
+
+                          <td className="py-3.5 px-4 align-top">
+                            <div className="font-mono text-slate-200">{entry.utr_number || '—'}</div>
+                            {entry.screenshot_url && (
                               <button
                                 type="button"
-                                disabled={isBusy || !entry.payment_id}
-                                onClick={() => handleQuickApprove(entry)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] transition disabled:opacity-50"
+                                onClick={() => openReceipt(entry)}
+                                className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:underline"
                               >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Approve
+                                <Eye className="w-3 h-3" />
+                                Receipt
                               </button>
                             )}
-                            {entry.payment_status !== 'PAYMENT_PENDING' && (
-                              <button
-                                type="button"
-                                disabled={isBusy || !entry.payment_id}
-                                onClick={() => {
-                                  setRejectModalEntry(entry);
-                                  setRejectComment(entry.rejection_comment || '');
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold text-[11px] transition disabled:opacity-50"
-                              >
-                                <XCircle className="w-3.5 h-3.5" />
-                                Reject
-                              </button>
+                          </td>
+
+                          <td className="py-3.5 px-4 align-top space-y-1.5">
+                            <EntryPaymentStatusBadge status={entry.payment_status} />
+                            {entry.rejection_comment && (
+                              <div className="text-[11px] text-rose-300 max-w-xs">
+                                {entry.rejection_comment}
+                              </div>
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          </td>
+
+                          <td className="py-3.5 px-4 align-top text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {entry.payment_status !== 'APPROVED' && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy || !entry.payment_id}
+                                  onClick={() => handleQuickApprove(entry)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Approve
+                                </button>
+                              )}
+                              {entry.payment_status !== 'PAYMENT_PENDING' && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy || !entry.payment_id}
+                                  onClick={() => {
+                                    setRejectModalEntry(entry);
+                                    setRejectComment(entry.rejection_comment || '');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-semibold text-[11px] transition disabled:opacity-50"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  Reject
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
       </main>
 
-      {/* Receipt Preview Modal */}
+      {/* Receipt Modal */}
       {receiptModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-slate-700 overflow-hidden shadow-2xl">
             <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
               <div>
-                <div className="text-sm font-black text-white">{receiptModal.playerName}</div>
+                <div className="text-sm font-bold text-white">{receiptModal.playerName}</div>
                 <div className="text-xs font-mono text-slate-400">UTR: {receiptModal.utr || 'N/A'}</div>
               </div>
               <div className="flex items-center gap-2">
@@ -651,6 +695,7 @@ export default function AdminPlayersRosterPage() {
                 <button
                   type="button"
                   onClick={() => setReceiptModal(null)}
+                  aria-label="Close modal"
                   className="p-1 text-slate-400 hover:text-white"
                 >
                   <X className="w-5 h-5" />
@@ -659,12 +704,10 @@ export default function AdminPlayersRosterPage() {
             </div>
             <div className="p-4 bg-slate-950 max-h-[75vh] overflow-auto flex items-center justify-center">
               {receiptLoadError ? (
-                <div className="py-12 px-6 text-center space-y-2 text-xs text-slate-400">
-                  <AlertCircle className="w-8 h-8 text-amber-400 mx-auto" />
-                  <div className="text-sm font-bold text-slate-200">Receipt image unavailable in storage</div>
-                  <p className="text-slate-500">
-                    The stored receipt could not be fetched from storage. Verify via UTR reference above.
-                  </p>
+                <div className="py-10 px-6 text-center space-y-1.5 text-xs text-slate-400">
+                  <AlertCircle className="w-7 h-7 text-amber-400 mx-auto" />
+                  <div className="text-sm font-bold text-slate-200">Receipt image unavailable</div>
+                  <p className="text-slate-500">Verify using the UTR reference above.</p>
                 </div>
               ) : (
                 <img
@@ -682,7 +725,7 @@ export default function AdminPlayersRosterPage() {
         </div>
       )}
 
-      {/* Reject Entry with Comment Modal */}
+      {/* Reject Modal */}
       {rejectModalEntry && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <form
@@ -691,55 +734,54 @@ export default function AdminPlayersRosterPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-black text-white">Reject Entry Payment</h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  {rejectModalEntry.player1_name} &bull;{' '}
-                  <span className="text-emerald-300 font-bold">{rejectModalEntry.category_code}</span> (₹
+                <h3 className="text-base font-bold text-white">Mark Payment Pending</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {rejectModalEntry.player1_name} • {rejectModalEntry.category_code} (₹
                   {rejectModalEntry.entry_fee})
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setRejectModalEntry(null)}
+                aria-label="Close modal"
                 className="text-slate-400 hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3 text-xs text-amber-200">
-              This player&apos;s tournament registration remains active, and their payment status will switch
-              to <strong>Payment Pending (Rejected)</strong> so they can submit a corrected UTR.
-            </div>
+            <InlineAlert variant="warning">
+              Entry stays active so the player can resubmit a new UTR from their dashboard.
+            </InlineAlert>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-300">
-                Organizer Comment / Rejection Reason
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-300">
+                Reason for Rejection *
               </label>
               <textarea
                 rows={3}
                 required
                 value={rejectComment}
                 onChange={(e) => setRejectComment(e.target.value)}
-                placeholder="e.g., Partial payment received — fee for this category is still due"
+                placeholder="e.g., Partial payment received — fee for this category is due"
                 className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-rose-500 focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
               <button
                 type="button"
                 onClick={() => setRejectModalEntry(null)}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={actionBusyId === rejectModalEntry.entry_id}
-                className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold disabled:opacity-50"
               >
-                {actionBusyId === rejectModalEntry.entry_id ? 'Saving...' : 'Mark Payment Pending'}
+                {actionBusyId === rejectModalEntry.entry_id ? 'Saving...' : 'Confirm Rejection'}
               </button>
             </div>
           </form>

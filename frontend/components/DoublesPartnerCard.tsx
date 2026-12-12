@@ -41,9 +41,12 @@ export default function DoublesPartnerCard({
   const { category } = item;
   const partnerAge = item.player2_dob ? calculateAgeOnCutoff(item.player2_dob, ageCutoffDate) : 0;
   const combinedAge = primaryPlayerAge + partnerAge;
+  const minAge = category.min_individual_age ?? 0;
+  const maxAge = category.max_individual_age ?? null;
   const minCombined = category.min_combined_age || 0;
-  const isIndividualValid =
-    partnerAge >= category.min_individual_age && primaryPlayerAge >= category.min_individual_age;
+  const isMinOk = minAge <= 0 || (partnerAge >= minAge && primaryPlayerAge >= minAge);
+  const isMaxOk = maxAge === null || (partnerAge <= maxAge && primaryPlayerAge <= maxAge);
+  const isIndividualValid = isMinOk && isMaxOk;
   const isCombinedValid = minCombined === 0 || combinedAge >= minCombined;
   const isEligible = isIndividualValid && isCombinedValid;
 
@@ -52,19 +55,19 @@ export default function DoublesPartnerCard({
   const placeholderText = `Partner of ${primaryPlayerName.trim() || 'Player 1'}`;
 
   return (
-    <div className="p-5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-4 shadow-md">
-      {/* Header Row */}
+    <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-black">
+            <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-xs font-bold">
               {category.code}
             </span>
             <h3 className="text-sm font-bold text-white">{category.name}</h3>
           </div>
-          <p className="text-[11px] text-slate-400 mt-0.5">
-            Min age: {category.min_individual_age}+
-            {minCombined > 0 ? ` • Min combined age: ${minCombined}+` : ''}
+          <p className="text-xs text-slate-400 mt-0.5">
+            Min age: {minAge > 0 ? `${minAge}+` : 'Open'}
+            {maxAge !== null ? ` • Max age: ${maxAge}` : ''}
+            {minCombined > 0 ? ` • Combined min: ${minCombined}+` : ''}
           </p>
         </div>
 
@@ -72,7 +75,7 @@ export default function DoublesPartnerCard({
           <button
             type="button"
             onClick={onCopyFromPrevious}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-cyan-500/40 hover:bg-cyan-500/10 text-cyan-300 text-xs font-bold transition self-start sm:self-auto"
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 border border-cyan-500/40 hover:bg-cyan-500/10 text-cyan-300 text-xs font-semibold transition self-start sm:self-auto"
           >
             <Copy className="w-3.5 h-3.5" />
             Copy partner from {previousCategoryLabel}
@@ -80,51 +83,49 @@ export default function DoublesPartnerCard({
         )}
       </div>
 
-      {/* Partner Confirmation Toggle */}
-      <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition">
+      <label className="min-h-[44px] flex items-start gap-2.5 p-3 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 cursor-pointer transition">
         <input
           type="checkbox"
           checked={!item.partner_confirmed}
           onChange={(e) => onChange('partner_confirmed', !e.target.checked)}
-          className="w-4 h-4 rounded border-slate-600 bg-slate-950 text-amber-400 focus:ring-0"
+          className="mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-950 text-amber-400"
         />
         <div className="flex-1">
           <div className="text-xs font-bold text-amber-300">
             Partner not confirmed (add partner later)
           </div>
           <div className="text-[11px] text-slate-400">
-            Reserve your spot now and add confirmed partner details before draws lock.
+            Hold your spot now and add partner details before draws lock.
           </div>
         </div>
       </label>
 
       {!item.partner_confirmed ? (
-        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
+        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
           <UserPlus className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            Will be registered as:{' '}
-            <strong className="text-white">&quot;{placeholderText}&quot;</strong>
+            Listed as <strong className="text-white">&quot;{placeholderText}&quot;</strong> until confirmed.
           </span>
         </div>
       ) : (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
                 Partner Full Name *
               </label>
               <input
                 type="text"
                 required
-                placeholder="e.g. Saurabh Verma"
+                placeholder="Saurabh Verma"
                 value={item.player2_name}
                 onChange={(e) => onChange('player2_name', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
                 Partner Email *
               </label>
               <input
@@ -133,13 +134,13 @@ export default function DoublesPartnerCard({
                 placeholder="partner@example.com"
                 value={item.player2_email}
                 onChange={(e) => onChange('player2_email', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Partner Phone (WhatsApp) *
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Partner Phone *
               </label>
               <input
                 type="tel"
@@ -147,45 +148,45 @@ export default function DoublesPartnerCard({
                 placeholder="9811122334"
                 value={item.player2_phone}
                 onChange={(e) => onChange('player2_phone', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Partner Account Password *
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Partner Password (new player)
               </label>
               <input
                 type="password"
                 minLength={6}
-                placeholder="Min 6 chars (if new player)"
+                placeholder="Min 6 chars (optional if existing)"
                 value={item.player2_password}
                 onChange={(e) => onChange('player2_password', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Partner Date of Birth *
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Date of Birth *
               </label>
               <input
                 type="date"
                 required
                 value={item.player2_dob}
                 onChange={(e) => onChange('player2_dob', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Partner Gender *
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Gender *
               </label>
               <select
                 value={item.player2_gender}
                 onChange={(e) => onChange('player2_gender', e.target.value as 'MALE' | 'FEMALE')}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               >
                 <option value="MALE">Male</option>
                 <option value="FEMALE">Female</option>
@@ -193,14 +194,14 @@ export default function DoublesPartnerCard({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Partner State *
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                State *
               </label>
               <select
                 required
                 value={item.player2_state}
                 onChange={(e) => onChange('player2_state', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               >
                 {INDIAN_STATES.map((st) => (
                   <option key={st} value={st}>
@@ -211,17 +212,17 @@ export default function DoublesPartnerCard({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Partner City *
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                City *
               </label>
               <input
                 type="text"
                 required
                 list={datalistId}
-                placeholder="e.g. Gurugram"
+                placeholder="Gurugram"
                 value={item.player2_city}
                 onChange={(e) => onChange('player2_city', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               />
               <datalist id={datalistId}>
                 {suggestedCities.map((c) => (
@@ -231,42 +232,39 @@ export default function DoublesPartnerCard({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Partner Club / Academy (Optional)
+              <label className="block text-xs font-semibold text-slate-300 mb-1">
+                Club / Academy (Optional)
               </label>
               <input
                 type="text"
-                placeholder="e.g. Surjit Badminton Academy"
+                placeholder="Surjit Badminton Academy"
                 value={item.player2_club_name}
                 onChange={(e) => onChange('player2_club_name', e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-sm sm:text-xs focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
 
-          {/* Live Combined-Age Validation Badge */}
           <div
-            className={`flex items-center justify-between p-2.5 rounded-xl text-xs border ${
+            className={`flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl text-xs border ${
               isEligible
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-red-500/10 border-red-500/30 text-red-300'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
             }`}
           >
-            <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5">
               {isEligible ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               ) : (
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
               )}
               <span>
                 <Users className="w-3.5 h-3.5 inline mr-1" />
-                Player ({primaryPlayerAge}y) + Partner ({partnerAge}y) = <strong>{combinedAge}y</strong>
-                {minCombined > 0 && ` (Required: ${minCombined}+)`}
+                {primaryPlayerAge}y + {partnerAge}y = <strong>{combinedAge}y</strong>
+                {minCombined > 0 && ` (Min ${minCombined}+)`}
               </span>
-            </div>
-            <span className="font-bold">
-              {isEligible ? '✓ Eligible' : '✗ Below Age Requirement'}
             </span>
+            <span className="font-bold">{isEligible ? 'Eligible' : 'Below Age Requirement'}</span>
           </div>
         </div>
       )}
