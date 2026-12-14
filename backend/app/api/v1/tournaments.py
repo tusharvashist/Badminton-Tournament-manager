@@ -220,8 +220,29 @@ async def create_tournament(
             detail=f"Invalid tournament format '{payload.format}'. Must be KNOCKOUT or LEAGUE.",
         )
 
+    league_mode_val: Optional[str] = None
+    pool_size_val: Optional[int] = None
+    if format_val == TournamentFormat.LEAGUE.value:
+        raw_mode = (getattr(payload, "league_mode", None) or "AGE_CATEGORIES").strip().upper()
+        if raw_mode not in {"AGE_CATEGORIES", "POOL_TEAMS"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid league_mode '{payload.league_mode}'. Must be AGE_CATEGORIES or POOL_TEAMS.",
+            )
+        league_mode_val = raw_mode
+        if league_mode_val == "POOL_TEAMS":
+            raw_ps = getattr(payload, "pool_size", None)
+            pool_size_val = int(raw_ps) if raw_ps is not None else 6
+            if pool_size_val not in {6, 7, 8}:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="pool_size must be 6, 7, or 8 for 3-Pool Team Draft league mode.",
+                )
+
     cat_dicts: List[Dict[str, Any]] = []
-    if payload.categories and len(payload.categories) > 0:
+    if format_val == TournamentFormat.LEAGUE.value and league_mode_val == "POOL_TEAMS" and not (payload.categories and len(payload.categories) > 0):
+        cat_dicts = []
+    elif payload.categories and len(payload.categories) > 0:
         for c in payload.categories:
             min_age_val = 0 if c.min_individual_age is None else c.min_individual_age
             if c.max_individual_age is not None and c.max_individual_age < min_age_val:
@@ -326,6 +347,8 @@ async def create_tournament(
         max_non_mixed_events=payload.max_non_mixed_events,
         max_mixed_events=payload.max_mixed_events,
         format=format_val,
+        league_mode=league_mode_val,
+        pool_size=pool_size_val,
         status=status_val,
         created_at=now_utc,
         categories=cat_resps,
@@ -351,6 +374,8 @@ async def create_tournament(
         max_non_mixed_events=payload.max_non_mixed_events,
         max_mixed_events=payload.max_mixed_events,
         format=format_val,
+        league_mode=league_mode_val,
+        pool_size=pool_size_val,
         status=status_val,
         created_at=now_utc,
     )
@@ -753,6 +778,22 @@ async def update_tournament(
             )
         tournament.format = clean_format
 
+    if payload.league_mode is not None:
+        clean_lm = payload.league_mode.strip().upper()
+        if clean_lm not in {"AGE_CATEGORIES", "POOL_TEAMS"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="league_mode must be AGE_CATEGORIES or POOL_TEAMS.",
+            )
+        tournament.league_mode = clean_lm
+    if payload.pool_size is not None:
+        if payload.pool_size not in {6, 7, 8}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="pool_size must be 6, 7, or 8.",
+            )
+        tournament.pool_size = payload.pool_size
+
     if payload.status is not None:
         allowed = {s.value for s in TournamentStatus}
         clean_status = payload.status.strip().upper()
@@ -803,6 +844,8 @@ async def update_tournament(
         max_non_mixed_events=tournament.max_non_mixed_events,
         max_mixed_events=tournament.max_mixed_events,
         format=getattr(tournament, "format", None) or TournamentFormat.KNOCKOUT.value,
+        league_mode=getattr(tournament, "league_mode", None),
+        pool_size=getattr(tournament, "pool_size", None),
         status=tournament.status,
         created_at=tournament.created_at,
         categories=cat_resps,
@@ -928,6 +971,8 @@ async def get_tournament_by_slug(
         max_non_mixed_events=tournament.max_non_mixed_events,
         max_mixed_events=tournament.max_mixed_events,
         format=getattr(tournament, "format", None) or TournamentFormat.KNOCKOUT.value,
+        league_mode=getattr(tournament, "league_mode", None),
+        pool_size=getattr(tournament, "pool_size", None),
         status=tournament.status,
         created_at=tournament.created_at,
         categories=categories_augmented,
@@ -1753,6 +1798,8 @@ async def get_tournament_admin_dashboard(
             "end_date": str(tournament.end_date) if tournament else "",
             "age_cutoff_date": str(cutoff),
             "format": getattr(tournament, "format", None) or TournamentFormat.KNOCKOUT.value if tournament else TournamentFormat.KNOCKOUT.value,
+            "league_mode": getattr(tournament, "league_mode", None) if tournament else None,
+            "pool_size": getattr(tournament, "pool_size", None) if tournament else None,
             "status": tournament.status if tournament else "OPEN",
             "max_non_mixed_events": tournament.max_non_mixed_events if tournament else 3,
             "max_mixed_events": tournament.max_mixed_events if tournament else 1,

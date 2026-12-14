@@ -46,6 +46,8 @@ function CreateOrCloneTournamentWizardInner() {
 
   // Step 1: Format, Basic Details, Dates, UPI
   const [tournamentFormat, setTournamentFormat] = useState<'KNOCKOUT' | 'LEAGUE'>('KNOCKOUT');
+  const [leagueMode, setLeagueMode] = useState<'AGE_CATEGORIES' | 'POOL_TEAMS'>('AGE_CATEGORIES');
+  const [poolSize, setPoolSize] = useState<6 | 7 | 8>(6);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
   const [venueName, setVenueName] = useState('');
@@ -143,6 +145,10 @@ function CreateOrCloneTournamentWizardInner() {
       setErrorMsg('Add at least one Organizer UPI ID before continuing.');
       return;
     }
+    if (tournamentFormat === 'LEAGUE' && leagueMode === 'POOL_TEAMS') {
+      setCurrentStep(3);
+      return;
+    }
     setCurrentStep(2);
   };
 
@@ -182,25 +188,28 @@ function CreateOrCloneTournamentWizardInner() {
       return;
     }
 
+    const isPoolTeamsLeague = tournamentFormat === 'LEAGUE' && leagueMode === 'POOL_TEAMS';
     const selectedCats = categories.filter((c) => c.selected);
-    if (selectedCats.length === 0) {
+    if (!isPoolTeamsLeague && selectedCats.length === 0) {
       setErrorMsg('Select at least one category to host.');
       setCurrentStep(2);
       return;
     }
 
-    const categoriesPayload: CreateCategoryPayload[] = selectedCats.map((c) => ({
-      code: c.code,
-      name: c.name,
-      event_type: c.event_type,
-      gender_rule: c.gender_rule,
-      min_individual_age: c.min_individual_age ?? 0,
-      max_individual_age: c.max_individual_age ?? null,
-      min_combined_age: c.event_type !== 'SINGLES' ? c.min_combined_age ?? null : null,
-      entry_fee: Number(c.entry_fee) || 0,
-      draw_size: c.draw_size || 32,
-      min_entries_required: Math.max(1, Number(c.min_entries_required) || 4),
-    }));
+    const categoriesPayload: CreateCategoryPayload[] = isPoolTeamsLeague
+      ? []
+      : selectedCats.map((c) => ({
+          code: c.code,
+          name: c.name,
+          event_type: c.event_type,
+          gender_rule: c.gender_rule,
+          min_individual_age: c.min_individual_age ?? 0,
+          max_individual_age: c.max_individual_age ?? null,
+          min_combined_age: c.event_type !== 'SINGLES' ? c.min_combined_age ?? null : null,
+          entry_fee: Number(c.entry_fee) || 0,
+          draw_size: c.draw_size || 32,
+          min_entries_required: Math.max(1, Number(c.min_entries_required) || 4),
+        }));
 
     try {
       setSubmitting(true);
@@ -229,6 +238,8 @@ function CreateOrCloneTournamentWizardInner() {
           max_non_mixed_events: maxNonMixed,
           max_mixed_events: maxMixed,
           format: tournamentFormat,
+          league_mode: tournamentFormat === 'LEAGUE' ? leagueMode : null,
+          pool_size: isPoolTeamsLeague ? poolSize : null,
           status: 'OPEN',
           categories: categoriesPayload,
         },
@@ -302,19 +313,30 @@ function CreateOrCloneTournamentWizardInner() {
                 {createdTournamentResult.title}
               </h1>
               <p className="text-sm text-slate-400">
-                Active with {createdTournamentResult.categories?.length || selectedCategories.length}{' '}
-                categories and direct UPI checkout.
+                {createdTournamentResult.league_mode === 'POOL_TEAMS'
+                  ? `3-Pool Team Draft League active (${createdTournamentResult.pool_size || poolSize} per pool • ${(createdTournamentResult.pool_size || poolSize) * 3} total players).`
+                  : `Active with ${createdTournamentResult.categories?.length || selectedCategories.length} categories and direct UPI checkout.`}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Link
-                href={`/t/${createdTournamentResult.slug}`}
-                className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs p-3 rounded-xl transition flex items-center justify-center gap-1.5"
-              >
-                <Users className="w-4 h-4" />
-                <span>Storefront</span>
-              </Link>
+              {createdTournamentResult.league_mode === 'POOL_TEAMS' ? (
+                <Link
+                  href={`/admin/tournaments/${createdTournamentResult.slug}/league`}
+                  className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs p-3 rounded-xl transition flex items-center justify-center gap-1.5"
+                >
+                  <Grid3X3 className="w-4 h-4" />
+                  <span>Open Lucky Draw Console</span>
+                </Link>
+              ) : (
+                <Link
+                  href={`/t/${createdTournamentResult.slug}`}
+                  className="min-h-[44px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs p-3 rounded-xl transition flex items-center justify-center gap-1.5"
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Storefront</span>
+                </Link>
+              )}
               <Link
                 href={`/admin/tournaments/${createdTournamentResult.slug}`}
                 className="min-h-[44px] bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs p-3 rounded-xl border border-slate-700 transition flex items-center justify-center gap-1.5"
@@ -323,11 +345,15 @@ function CreateOrCloneTournamentWizardInner() {
                 <span>Console</span>
               </Link>
               <Link
-                href={`/t/${createdTournamentResult.slug}/draws`}
+                href={
+                  createdTournamentResult.league_mode === 'POOL_TEAMS'
+                    ? `/t/${createdTournamentResult.slug}/league`
+                    : `/t/${createdTournamentResult.slug}/draws`
+                }
                 className="min-h-[44px] bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs p-3 rounded-xl border border-slate-700 transition flex items-center justify-center gap-1.5"
               >
                 <Trophy className="w-4 h-4 text-amber-400" />
-                <span>Draws</span>
+                <span>{createdTournamentResult.league_mode === 'POOL_TEAMS' ? 'Public League' : 'Draws'}</span>
               </Link>
             </div>
 
@@ -447,7 +473,7 @@ function CreateOrCloneTournamentWizardInner() {
                   </div>
 
                   {/* Format Selector */}
-                  <div className="space-y-2">
+                  <div className="space-y-3">
                     <label className="block text-xs font-semibold text-slate-300">
                       Tournament Format *
                     </label>
@@ -495,11 +521,94 @@ function CreateOrCloneTournamentWizardInner() {
                           )}
                         </div>
                         <p className="text-xs text-slate-400">
-                          Round-robin pool stages or league standings with customizable divisions and
-                          minimum entry thresholds.
+                          Host either Age-Wise Categories or a 3-Pool (A, B, C) Team Lucky Draw with
+                          Group Stage &amp; Crossover Knockouts.
                         </p>
                       </button>
                     </div>
+
+                    {tournamentFormat === 'LEAGUE' && (
+                      <div className="p-4 rounded-xl bg-slate-950/80 border border-cyan-500/30 space-y-4">
+                        <div className="space-y-2">
+                          <label className="block text-xs font-semibold text-cyan-300">
+                            League Structure *
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setLeagueMode('AGE_CATEGORIES')}
+                              className={`min-h-[68px] p-3.5 rounded-xl border text-left transition space-y-1 ${
+                                leagueMode === 'AGE_CATEGORIES'
+                                  ? 'bg-cyan-500/15 border-cyan-400'
+                                  : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-xs font-bold text-white">
+                                <span>Age-Wise Categories</span>
+                                {leagueMode === 'AGE_CATEGORIES' && (
+                                  <Check className="w-4 h-4 text-cyan-400" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400">
+                                Standard Singles/Doubles/Mixed age divisions with league format.
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setLeagueMode('POOL_TEAMS')}
+                              className={`min-h-[68px] p-3.5 rounded-xl border text-left transition space-y-1 ${
+                                leagueMode === 'POOL_TEAMS'
+                                  ? 'bg-cyan-500/15 border-cyan-400'
+                                  : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-xs font-bold text-white">
+                                <span>3-Pool Team Draft (Pools A, B, C)</span>
+                                {leagueMode === 'POOL_TEAMS' && (
+                                  <Check className="w-4 h-4 text-cyan-400" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400">
+                                Live Lucky Draw pairing Pool A captains with Pool B &amp; C players,
+                                Group 1/2 round-robin &amp; crossover knockouts.
+                              </p>
+                            </button>
+                          </div>
+                        </div>
+
+                        {leagueMode === 'POOL_TEAMS' && (
+                          <div className="space-y-2">
+                            <label className="block text-xs font-semibold text-slate-300">
+                              Players Per Pool (A, B, C) *
+                            </label>
+                            <div className="grid grid-cols-3 gap-2.5">
+                              {([
+                                { size: 6 as const, total: 18 },
+                                { size: 7 as const, total: 21 },
+                                { size: 8 as const, total: 24 },
+                              ]).map((opt) => (
+                                <button
+                                  key={opt.size}
+                                  type="button"
+                                  onClick={() => setPoolSize(opt.size)}
+                                  className={`min-h-[56px] p-3 rounded-xl border text-center transition ${
+                                    poolSize === opt.size
+                                      ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                                  }`}
+                                >
+                                  <div className="text-sm font-extrabold">{opt.size} / pool</div>
+                                  <div className="text-[11px] text-emerald-300">
+                                    {opt.total} players total
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Basic Info & Dates */}
@@ -734,7 +843,11 @@ function CreateOrCloneTournamentWizardInner() {
                       onClick={handleGoToStep2}
                       className="min-h-[44px] w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs px-5 py-2.5 rounded-xl inline-flex items-center justify-center gap-1.5 transition"
                     >
-                      <span>Next: Categories</span>
+                      <span>
+                        {tournamentFormat === 'LEAGUE' && leagueMode === 'POOL_TEAMS'
+                          ? 'Next: Review & Publish'
+                          : 'Next: Categories'}
+                      </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -775,7 +888,16 @@ function CreateOrCloneTournamentWizardInner() {
                   <dl className="bg-slate-950 border border-slate-800 rounded-xl p-4 divide-y divide-slate-800/70 text-xs">
                     <div className="flex justify-between gap-2 py-2">
                       <dt className="text-slate-400">Format</dt>
-                      <dd className="text-emerald-400 font-bold">{tournamentFormat}</dd>
+                      <dd className="text-emerald-400 font-bold">
+                        {tournamentFormat}
+                        {tournamentFormat === 'LEAGUE'
+                          ? ` • ${
+                              leagueMode === 'POOL_TEAMS'
+                                ? `3-Pool Team Draft (${poolSize}/pool • ${poolSize * 3} players)`
+                                : 'Age-Wise Categories'
+                            }`
+                          : ''}
+                      </dd>
                     </div>
                     <div className="flex justify-between gap-2 py-2">
                       <dt className="text-slate-400">Title</dt>
@@ -808,30 +930,44 @@ function CreateOrCloneTournamentWizardInner() {
                       </dd>
                     </div>
                     <div className="flex justify-between gap-2 pt-2">
-                      <dt className="text-slate-400">Selected Categories</dt>
-                      <dd className="text-white font-bold">{selectedCategories.length} active</dd>
+                      <dt className="text-slate-400">
+                        {tournamentFormat === 'LEAGUE' && leagueMode === 'POOL_TEAMS'
+                          ? 'Pool Configuration'
+                          : 'Selected Categories'}
+                      </dt>
+                      <dd className="text-white font-bold">
+                        {tournamentFormat === 'LEAGUE' && leagueMode === 'POOL_TEAMS'
+                          ? `${poolSize} Captains (Pool A) + ${poolSize} Pool B + ${poolSize} Pool C`
+                          : `${selectedCategories.length} active`}
+                      </dd>
                     </div>
                   </dl>
 
-                  <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
-                    <div className="text-xs font-bold text-slate-300">Category Summary</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedCategories.map((c) => (
-                        <span
-                          key={c.idKey}
-                          className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-200"
-                        >
-                          <strong className="text-emerald-400 font-mono">{c.code}</strong> • ₹
-                          {c.entry_fee} • Min {c.min_entries_required}
-                        </span>
-                      ))}
+                  {!(tournamentFormat === 'LEAGUE' && leagueMode === 'POOL_TEAMS') && (
+                    <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                      <div className="text-xs font-bold text-slate-300">Category Summary</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedCategories.map((c) => (
+                          <span
+                            key={c.idKey}
+                            className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-200"
+                          >
+                            <strong className="text-emerald-400 font-mono">{c.code}</strong> • ₹
+                            {c.entry_fee} • Min {c.min_entries_required}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-4 border-t border-slate-800">
                     <button
                       type="button"
-                      onClick={() => setCurrentStep(2)}
+                      onClick={() =>
+                        setCurrentStep(
+                          tournamentFormat === 'LEAGUE' && leagueMode === 'POOL_TEAMS' ? 1 : 2
+                        )
+                      }
                       className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold"
                     >
                       Back

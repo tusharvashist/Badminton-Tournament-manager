@@ -59,6 +59,8 @@ class TournamentBase(BaseModel):
     max_non_mixed_events: int = Field(default=3, ge=1, le=10)
     max_mixed_events: int = Field(default=1, ge=0, le=5)
     format: str = Field(default="KNOCKOUT", max_length=30, example="KNOCKOUT")
+    league_mode: Optional[str] = Field(default=None, max_length=30, example="POOL_TEAMS")
+    pool_size: Optional[int] = Field(default=None, ge=6, le=8, example=6)
     status: str = Field(default="OPEN", max_length=30)
 
 
@@ -105,6 +107,8 @@ class TournamentUpdate(BaseModel):
     max_non_mixed_events: Optional[int] = Field(None, ge=1, le=10)
     max_mixed_events: Optional[int] = Field(None, ge=0, le=5)
     format: Optional[str] = Field(None, max_length=30)
+    league_mode: Optional[str] = Field(None, max_length=30)
+    pool_size: Optional[int] = Field(None, ge=6, le=8)
     status: Optional[str] = Field(None, max_length=30)
 
 

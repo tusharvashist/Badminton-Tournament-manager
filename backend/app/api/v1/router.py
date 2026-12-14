@@ -7,6 +7,7 @@ from app.api.v1.entries import router as entries_router
 from app.api.v1.payments import router as payments_router
 from app.api.v1.draws import router as draws_router
 from app.api.v1.players import router as players_router
+from app.api.v1.league import router as league_router
 
 api_router = APIRouter()
 
@@ -19,3 +20,4 @@ api_router.include_router(entries_router)
 api_router.include_router(payments_router)
 api_router.include_router(draws_router)
 api_router.include_router(players_router)
+api_router.include_router(league_router)

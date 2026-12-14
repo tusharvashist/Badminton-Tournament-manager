@@ -689,11 +689,11 @@ export default function TournamentStorefrontPage() {
             <div className="flex items-center gap-2">
               <TournamentStatusBadge status={tournament.status} />
               <Link
-                href={`/t/${slug}/draws`}
+                href={tournament.league_mode === 'POOL_TEAMS' ? `/t/${slug}/league` : `/t/${slug}/draws`}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-900 border border-slate-700 hover:border-emerald-500/50 text-slate-200 transition"
               >
                 <Layers className="w-3.5 h-3.5 text-emerald-400" />
-                Live Draws
+                {tournament.league_mode === 'POOL_TEAMS' ? 'League Board' : 'Live Draws'}
               </Link>
             </div>
           </div>

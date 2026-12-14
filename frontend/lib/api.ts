@@ -20,6 +20,8 @@ export interface Tournament {
   max_non_mixed_events: number;
   max_mixed_events: number;
   format?: 'KNOCKOUT' | 'LEAGUE' | string;
+  league_mode?: 'AGE_CATEGORIES' | 'POOL_TEAMS' | string | null;
+  pool_size?: number | null;
   status: 'DRAFT' | 'OPEN' | 'CLOSED' | 'DRAWS_LIVE' | 'COMPLETED';
   categories?: Category[];
 }
@@ -353,6 +355,218 @@ export function calculateAgeOnCutoff(dobStr: string, cutoffStr: string): number 
     age--;
   }
   return Math.max(0, age);
+}
+
+export interface LeaguePoolPlayer {
+  id: string;
+  tournament_id: string;
+  player_id?: string | null;
+  player_name: string;
+  phone?: string | null;
+  city?: string | null;
+  pool: 'A' | 'B' | 'C' | string;
+  sub_group?: '1' | '2' | string | null;
+  assigned_team_id?: string | null;
+  created_at?: string | null;
+}
+
+export interface LeagueTeam {
+  id: string;
+  tournament_id: string;
+  team_number: number;
+  team_name: string;
+  group_name?: 'GROUP_1' | 'GROUP_2' | string | null;
+  captain?: LeaguePoolPlayer | null;
+  pool_b_player?: LeaguePoolPlayer | null;
+  pool_c_player?: LeaguePoolPlayer | null;
+  is_complete: boolean;
+}
+
+export interface LeagueStandingsRow {
+  rank: number;
+  team_id: string;
+  team_number: number;
+  team_name: string;
+  group_name: string;
+  captain_name?: string | null;
+  pool_b_name?: string | null;
+  pool_c_name?: string | null;
+  matches_played: number;
+  matches_won: number;
+  matches_lost: number;
+  sets_won: number;
+  sets_lost: number;
+  points_won: number;
+  points_against: number;
+}
+
+export interface LeagueMatchItem {
+  id: string;
+  tournament_id: string;
+  stage: 'GROUP_1' | 'GROUP_2' | 'SEMI_FINAL' | 'FINAL' | string;
+  round_number: number;
+  match_number: number;
+  team_a_id?: string | null;
+  team_b_id?: string | null;
+  team_a_name: string;
+  team_b_name: string;
+  sets_json: Array<{ a: number; b: number }>;
+  score_text: string;
+  team_a_sets_won: number;
+  team_b_sets_won: number;
+  team_a_points_won: number;
+  team_b_points_won: number;
+  winner_team_id?: string | null;
+  winner_team_name?: string | null;
+  status: 'SCHEDULED' | 'COMPLETED' | string;
+  court_number?: string | null;
+}
+
+export interface LeagueOverviewResponse {
+  tournament: {
+    id: string;
+    slug: string;
+    title: string;
+    format: string;
+    league_mode: string;
+    pool_size: number;
+    total_capacity: number;
+    total_registered_players: number;
+    status: string;
+  };
+  pools: {
+    A: LeaguePoolPlayer[];
+    B: LeaguePoolPlayer[];
+    C: LeaguePoolPlayer[];
+  };
+  pool_counts: {
+    A: number;
+    B: number;
+    C: number;
+    unassigned_B: number;
+    unassigned_C: number;
+  };
+  teams: LeagueTeam[];
+  standings: {
+    GROUP_1: LeagueStandingsRow[];
+    GROUP_2: LeagueStandingsRow[];
+  };
+  matches: LeagueMatchItem[];
+}
+
+async function leagueRequest<T>(url: string, init: RequestInit = {}, token?: string): Promise<T> {
+  const authToken =
+    token || (typeof window !== 'undefined' ? localStorage.getItem('shuttlepro_token') : null);
+  const headers: Record<string, string> = {
+    ...(init.headers as Record<string, string>),
+  };
+  if (init.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+  const res = await fetch(url, { ...init, headers, cache: 'no-store' });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({ detail: 'League request failed' }));
+    const err: any = new Error(errData.detail || 'League request failed');
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+export async function fetchAdminLeagueOverview(slug: string, token?: string): Promise<LeagueOverviewResponse> {
+  return leagueRequest(`${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league`, {}, token);
+}
+
+export async function fetchPublicLeagueOverview(slug: string): Promise<LeagueOverviewResponse> {
+  return leagueRequest(`${BASE_URL}/api/v1/tournaments/${encodeURIComponent(slug)}/league`);
+}
+
+export async function addLeaguePoolPlayers(
+  slug: string,
+  payload:
+    | { player_name: string; pool: 'A' | 'B' | 'C'; phone?: string; city?: string; sub_group?: '1' | '2' }
+    | { players: Array<{ player_name: string; pool: 'A' | 'B' | 'C'; phone?: string; city?: string; sub_group?: '1' | '2' }> },
+  token?: string
+): Promise<{ added_count: number; added_players: LeaguePoolPlayer[]; league: LeagueOverviewResponse }> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/players`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    token
+  );
+}
+
+export async function removeLeaguePoolPlayer(
+  slug: string,
+  playerId: string,
+  token?: string
+): Promise<LeagueOverviewResponse> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/players/${playerId}`,
+    { method: 'DELETE' },
+    token
+  );
+}
+
+export async function drawPoolPick(
+  slug: string,
+  payload: { captain_id?: string; team_id?: string; pool: 'B' | 'C' | 'BOTH' },
+  token?: string
+): Promise<{ team_id: string; drawn_b: LeaguePoolPlayer | null; drawn_c: LeaguePoolPlayer | null; league: LeagueOverviewResponse }> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/draft/draw-pick`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    token
+  );
+}
+
+export async function randomizeLeagueGroups(slug: string, token?: string): Promise<LeagueOverviewResponse> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/groups/randomize`,
+    { method: 'POST' },
+    token
+  );
+}
+
+export async function assignLeagueTeamGroup(
+  slug: string,
+  payload: { team_id: string; group_name?: 'GROUP_1' | 'GROUP_2' },
+  token?: string
+): Promise<LeagueOverviewResponse> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/groups/assign`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    token
+  );
+}
+
+export async function generateLeagueGroupMatches(slug: string, token?: string): Promise<LeagueOverviewResponse> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/matches/generate-group`,
+    { method: 'POST' },
+    token
+  );
+}
+
+export async function updateLeagueMatchScore(
+  slug: string,
+  matchId: string,
+  payload: { sets: Array<{ a: number; b: number }>; court_number?: string },
+  token?: string
+): Promise<LeagueOverviewResponse> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/matches/${matchId}`,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+    token
+  );
+}
+
+export async function generateLeagueKnockout(slug: string, token?: string): Promise<LeagueOverviewResponse> {
+  return leagueRequest(
+    `${BASE_URL}/api/v1/admin/tournaments/${encodeURIComponent(slug)}/league/matches/generate-knockout`,
+    { method: 'POST' },
+    token
+  );
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -889,6 +1103,8 @@ export interface CreateTournamentPayload {
   max_non_mixed_events: number;
   max_mixed_events: number;
   format: 'KNOCKOUT' | 'LEAGUE';
+  league_mode?: 'AGE_CATEGORIES' | 'POOL_TEAMS' | null;
+  pool_size?: number | null;
   status?: string;
   categories?: CreateCategoryPayload[];
   preset_template?: string | null;
@@ -928,6 +1144,8 @@ export interface UpdateTournamentPayload {
   max_non_mixed_events?: number;
   max_mixed_events?: number;
   format?: 'KNOCKOUT' | 'LEAGUE';
+  league_mode?: 'AGE_CATEGORIES' | 'POOL_TEAMS' | null;
+  pool_size?: number | null;
   status?: 'DRAFT' | 'OPEN' | 'CLOSED' | 'DRAWS_LIVE' | 'COMPLETED' | string;
 }
 

@@ -112,7 +112,9 @@ export default function AdminDashboardRoot() {
                   <div className="flex items-center justify-between gap-2">
                     <TournamentStatusBadge status={t.status} />
                     <span className="text-xs text-slate-400">
-                      {t.categories?.length || 0} categories
+                      {t.league_mode === 'POOL_TEAMS'
+                        ? `3-Pool League (${t.pool_size || 6}/pool)`
+                        : `${t.categories?.length || 0} categories`}
                     </span>
                   </div>
 
@@ -135,11 +137,15 @@ export default function AdminDashboardRoot() {
 
                 <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
                   <Link
-                    href={`/admin/tournaments/${t.slug}`}
+                    href={
+                      t.league_mode === 'POOL_TEAMS'
+                        ? `/admin/tournaments/${t.slug}/league`
+                        : `/admin/tournaments/${t.slug}`
+                    }
                     className="min-h-[44px] flex-1 min-w-[100px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition inline-flex items-center justify-center gap-1.5"
                   >
                     <Shield className="w-3.5 h-3.5" />
-                    <span>Manage</span>
+                    <span>{t.league_mode === 'POOL_TEAMS' ? 'League Console' : 'Manage'}</span>
                   </Link>
                   <Link
                     href={`/admin/tournaments/${t.slug}/edit`}

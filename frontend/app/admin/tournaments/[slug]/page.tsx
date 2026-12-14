@@ -672,6 +672,16 @@ export default function OrganizerAdminDashboard() {
                 </div>
               )}
 
+              {(tournament.format === 'LEAGUE' || tournament.league_mode === 'POOL_TEAMS') && (
+                <Link
+                  href={`/admin/tournaments/${slug}/league`}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition inline-flex items-center gap-1.5"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  Lucky Draw &amp; League
+                </Link>
+              )}
+
               <Link
                 href={`/admin/tournaments/${slug}/edit`}
                 className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition inline-flex items-center gap-1.5"

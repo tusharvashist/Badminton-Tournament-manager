@@ -16,6 +16,7 @@ from app.models.entry import (
     EntryStatus
 )
 from app.models.draw_match import DrawMatch
+from app.models.league import LeaguePoolPlayer, LeagueTeam, LeagueMatch
 
 __all__ = [
     "Organizer",
@@ -30,4 +31,7 @@ __all__ = [
     "Entry",
     "EntryStatus",
     "DrawMatch",
+    "LeaguePoolPlayer",
+    "LeagueTeam",
+    "LeagueMatch",
 ]

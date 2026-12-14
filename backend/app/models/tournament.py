@@ -67,6 +67,8 @@ class Tournament(Base):
     max_non_mixed_events = Column(Integer, default=3, nullable=False)
     max_mixed_events = Column(Integer, default=1, nullable=False)
     format = Column(String(30), default=TournamentFormat.KNOCKOUT.value, server_default="KNOCKOUT", nullable=False)
+    league_mode = Column(String(30), nullable=True)  # AGE_CATEGORIES or POOL_TEAMS
+    pool_size = Column(Integer, nullable=True)       # 6, 7, or 8 players per pool (18, 21, 24 total)
     status = Column(String(30), default=TournamentStatus.OPEN.value, nullable=False, index=True)
     created_at = Column(
         DateTime(timezone=True),
@@ -92,6 +94,24 @@ class Tournament(Base):
         back_populates="tournament",
         cascade="all, delete-orphan",
         order_by="Entry.created_at.desc()"
+    )
+    league_pool_players = relationship(
+        "LeaguePoolPlayer",
+        back_populates="tournament",
+        cascade="all, delete-orphan",
+        order_by="LeaguePoolPlayer.created_at"
+    )
+    league_teams = relationship(
+        "LeagueTeam",
+        back_populates="tournament",
+        cascade="all, delete-orphan",
+        order_by="LeagueTeam.team_number"
+    )
+    league_matches = relationship(
+        "LeagueMatch",
+        back_populates="tournament",
+        cascade="all, delete-orphan",
+        order_by="LeagueMatch.match_number"
     )
 
 
