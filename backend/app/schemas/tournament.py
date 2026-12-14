@@ -88,6 +88,26 @@ class TournamentStatusUpdate(BaseModel):
     status: str = Field(..., max_length=30, example="CLOSED")
 
 
+class TournamentUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    venue: Optional[str] = None
+    city: Optional[str] = Field(None, max_length=100)
+    venue_name: Optional[str] = Field(None, max_length=200)
+    venue_address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    google_maps_url: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    registration_deadline: Optional[datetime] = None
+    age_cutoff_date: Optional[date] = None
+    upi_ids: Optional[List[str]] = None
+    max_non_mixed_events: Optional[int] = Field(None, ge=1, le=10)
+    max_mixed_events: Optional[int] = Field(None, ge=0, le=5)
+    format: Optional[str] = Field(None, max_length=30)
+    status: Optional[str] = Field(None, max_length=30)
+
+
 class TournamentResponse(TournamentBase):
     id: uuid.UUID
     organizer_id: uuid.UUID

@@ -42,6 +42,7 @@ from app.schemas.tournament import (
     TournamentCreate,
     TournamentCloneRequest,
     TournamentStatusUpdate,
+    TournamentUpdate,
     TournamentResponse,
     TournamentDetailResponse,
     CategoryResponse,
@@ -604,7 +605,6 @@ async def clone_tournament(
 
 
 @admin_router.patch("/{slug}/status")
-@admin_router.patch("/{slug}")
 @router.patch("/{slug}/status")
 async def update_tournament_status(
     slug: str,
@@ -628,6 +628,188 @@ async def update_tournament_status(
         "title": tournament.title,
         "status": tournament.status,
     }
+
+
+@admin_router.patch("/{tournament_id}", response_model=TournamentResponse)
+async def update_tournament(
+    tournament_id: str,
+    payload: TournamentUpdate,
+    current_organizer: Organizer = Depends(get_current_organizer),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Allow the owning organizer (or super admin) to update tournament settings,
+    including title, venue, dates, registration deadline, age cutoff, UPI IDs,
+    event limits, format, and status.
+    Accepts either Tournament UUID or slug in the path.
+    """
+    parsed_id: Optional[uuid.UUID] = None
+    try:
+        parsed_id = uuid.UUID(str(tournament_id))
+    except (ValueError, TypeError):
+        parsed_id = None
+
+    stmt = select(Tournament).options(selectinload(Tournament.categories))
+    if parsed_id is not None:
+        stmt = stmt.where(or_(Tournament.id == parsed_id, Tournament.slug == tournament_id))
+    else:
+        stmt = stmt.where(Tournament.slug == tournament_id)
+
+    tournament = (await db.execute(stmt)).scalar_one_or_none()
+    if not tournament:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Tournament not found.",
+        )
+
+    user_role = str(current_user.get("role") or "").strip().lower()
+    is_super_admin = user_role in {"super_admin", "superadmin"}
+    if not is_super_admin and str(tournament.organizer_id) != str(current_organizer.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to edit this tournament.",
+        )
+
+    if payload.title is not None:
+        clean_title = payload.title.strip()
+        if not clean_title:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Tournament title cannot be empty.",
+            )
+        tournament.title = clean_title
+
+    if payload.city is not None:
+        tournament.city = payload.city.strip()
+    if payload.venue_name is not None:
+        tournament.venue_name = payload.venue_name.strip()
+    if payload.venue_address is not None:
+        tournament.venue_address = payload.venue_address.strip()
+    if payload.latitude is not None:
+        tournament.latitude = payload.latitude
+    if payload.longitude is not None:
+        tournament.longitude = payload.longitude
+    if payload.google_maps_url is not None:
+        tournament.google_maps_url = payload.google_maps_url
+
+    if payload.venue is not None:
+        clean_venue = payload.venue.strip()
+        if not clean_venue:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Venue cannot be empty.",
+            )
+        tournament.venue = clean_venue
+    elif payload.venue_name is not None or payload.venue_address is not None:
+        v_name = (tournament.venue_name or "").strip()
+        v_addr = (tournament.venue_address or "").strip()
+        if v_name and v_addr:
+            tournament.venue = f"{v_name}, {v_addr}"
+        elif v_name or v_addr:
+            tournament.venue = v_name or v_addr
+
+    next_start = payload.start_date if payload.start_date is not None else tournament.start_date
+    next_end = payload.end_date if payload.end_date is not None else tournament.end_date
+    if next_start and next_end and next_end < next_start:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="End date cannot be earlier than start date.",
+        )
+    if payload.start_date is not None:
+        tournament.start_date = payload.start_date
+    if payload.end_date is not None:
+        tournament.end_date = payload.end_date
+    if payload.registration_deadline is not None:
+        tournament.registration_deadline = payload.registration_deadline
+    if payload.age_cutoff_date is not None:
+        tournament.age_cutoff_date = payload.age_cutoff_date
+
+    if payload.upi_ids is not None:
+        clean_upis: List[str] = []
+        for u in payload.upi_ids:
+            if isinstance(u, str):
+                stripped = u.strip()
+                if stripped and stripped not in clean_upis:
+                    clean_upis.append(stripped)
+        if not clean_upis:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="At least one non-empty UPI ID is required.",
+            )
+        tournament.upi_ids = clean_upis
+
+    if payload.max_non_mixed_events is not None:
+        tournament.max_non_mixed_events = payload.max_non_mixed_events
+    if payload.max_mixed_events is not None:
+        tournament.max_mixed_events = payload.max_mixed_events
+
+    if payload.format is not None:
+        clean_format = payload.format.strip().upper()
+        if clean_format not in {TournamentFormat.KNOCKOUT.value, TournamentFormat.LEAGUE.value}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid tournament format '{payload.format}'. Must be KNOCKOUT or LEAGUE.",
+            )
+        tournament.format = clean_format
+
+    if payload.status is not None:
+        allowed = {s.value for s in TournamentStatus}
+        clean_status = payload.status.strip().upper()
+        if clean_status not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid tournament status '{payload.status}'. Must be one of: {', '.join(sorted(allowed))}.",
+            )
+        tournament.status = clean_status
+
+    cat_resps = [
+        CategoryResponse(
+            id=cat.id,
+            tournament_id=cat.tournament_id,
+            code=cat.code,
+            name=cat.name,
+            event_type=cat.event_type,
+            gender_rule=cat.gender_rule,
+            min_individual_age=cat.min_individual_age if cat.min_individual_age is not None else 0,
+            max_individual_age=getattr(cat, "max_individual_age", None),
+            min_combined_age=cat.min_combined_age,
+            entry_fee=cat.entry_fee,
+            draw_size=cat.draw_size,
+            min_entries_required=getattr(cat, "min_entries_required", 4) or 4,
+            prize_tiers=cat.prize_tiers,
+            entry_count=0,
+        )
+        for cat in (tournament.categories or [])
+    ]
+
+    response_obj = TournamentResponse(
+        id=tournament.id,
+        organizer_id=tournament.organizer_id,
+        slug=tournament.slug,
+        title=tournament.title,
+        venue=tournament.venue,
+        city=getattr(tournament, "city", "") or "",
+        venue_name=getattr(tournament, "venue_name", "") or "",
+        venue_address=getattr(tournament, "venue_address", "") or "",
+        latitude=getattr(tournament, "latitude", None),
+        longitude=getattr(tournament, "longitude", None),
+        google_maps_url=getattr(tournament, "google_maps_url", None),
+        start_date=tournament.start_date,
+        end_date=tournament.end_date,
+        registration_deadline=tournament.registration_deadline,
+        age_cutoff_date=tournament.age_cutoff_date,
+        upi_ids=list(tournament.upi_ids or []),
+        max_non_mixed_events=tournament.max_non_mixed_events,
+        max_mixed_events=tournament.max_mixed_events,
+        format=getattr(tournament, "format", None) or TournamentFormat.KNOCKOUT.value,
+        status=tournament.status,
+        created_at=tournament.created_at,
+        categories=cat_resps,
+    )
+
+    await db.commit()
+    return response_obj
 
 
 # ---------------------------------------------------------------------------

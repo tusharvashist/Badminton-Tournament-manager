@@ -20,7 +20,7 @@ export interface Tournament {
   max_non_mixed_events: number;
   max_mixed_events: number;
   format?: 'KNOCKOUT' | 'LEAGUE' | string;
-  status: 'DRAFT' | 'OPEN' | 'DRAWS_LIVE' | 'COMPLETED';
+  status: 'DRAFT' | 'OPEN' | 'CLOSED' | 'DRAWS_LIVE' | 'COMPLETED';
   categories?: Category[];
 }
 
@@ -898,6 +898,49 @@ export async function createTournament(data: CreateTournamentPayload | any, toke
   if (!res.ok) {
     const errData = await res.json().catch(() => ({ detail: 'Tournament creation failed' }));
     const err: any = new Error(errData.detail || 'Failed to create tournament');
+    err.status = res.status;
+    throw err;
+  }
+  return res.json();
+}
+
+export interface UpdateTournamentPayload {
+  title?: string;
+  venue?: string;
+  city?: string;
+  venue_name?: string;
+  venue_address?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  google_maps_url?: string | null;
+  start_date?: string;
+  end_date?: string;
+  registration_deadline?: string;
+  age_cutoff_date?: string;
+  upi_ids?: string[];
+  max_non_mixed_events?: number;
+  max_mixed_events?: number;
+  format?: 'KNOCKOUT' | 'LEAGUE';
+  status?: 'DRAFT' | 'OPEN' | 'CLOSED' | 'DRAWS_LIVE' | 'COMPLETED' | string;
+}
+
+export async function updateTournament(
+  tournamentIdOrSlug: string,
+  data: UpdateTournamentPayload,
+  token?: string
+): Promise<Tournament> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const authToken =
+    token || (typeof window !== 'undefined' ? localStorage.getItem('shuttlepro_token') : null);
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+  const res = await fetch(`${BASE_URL}/api/v1/admin/tournaments/${tournamentIdOrSlug}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({ detail: 'Tournament update failed' }));
+    const err: any = new Error(errData.detail || 'Failed to update tournament');
     err.status = res.status;
     throw err;
   }

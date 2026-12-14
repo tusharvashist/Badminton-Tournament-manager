@@ -36,6 +36,7 @@ import {
   ZoomOut,
   UserPlus,
   AlertCircle,
+  Settings,
 } from 'lucide-react';
 import ConfirmPartnerModal, { ConfirmPartnerTarget } from '@/components/ConfirmPartnerModal';
 import ReviewPaymentModal from '@/components/ReviewPaymentModal';
@@ -669,6 +670,14 @@ export default function OrganizerAdminDashboard() {
                   <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
               )}
+
+              <Link
+                href={`/admin/tournaments/${slug}/edit`}
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition inline-flex items-center gap-1.5"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                Edit Settings
+              </Link>
 
               <Link
                 href={`/admin/tournaments/${slug}/players`}

@@ -216,3 +216,93 @@ async def test_tournament_format_max_age_and_min_entries_alert(client, organizer
     assert dash2["category_breakdown"][0]["confirmed_count"] == 2
     assert dash2["category_breakdown"][0]["alert_badge"] == "FORMING"
 
+
+@pytest.mark.asyncio
+async def test_update_tournament_settings_ownership_and_upi_validation(
+    client, organizer_auth, player_auth, sample_tournament
+):
+    t_id = sample_tournament["id"]
+    slug = sample_tournament["slug"]
+
+    # 1. Owner updates settings including multiple UPI IDs, venue, dates, limits, and status
+    update_res = await client.patch(
+        f"/api/v1/admin/tournaments/{t_id}",
+        json={
+            "title": "Updated Championship Title",
+            "venue": "Tau Devi Lal Indoor Stadium, Panchkula",
+            "start_date": "2027-11-10",
+            "end_date": "2027-11-12",
+            "registration_deadline": "2027-11-05T18:30:00Z",
+            "age_cutoff_date": "2027-12-01",
+            "upi_ids": ["newupi@okicici", "backup@ptsbi"],
+            "max_non_mixed_events": 4,
+            "max_mixed_events": 2,
+            "status": "CLOSED",
+        },
+        headers=organizer_auth["headers"],
+    )
+    assert update_res.status_code == 200, update_res.text
+    updated = update_res.json()
+    assert updated["title"] == "Updated Championship Title"
+    assert updated["venue"] == "Tau Devi Lal Indoor Stadium, Panchkula"
+    assert updated["start_date"] == "2027-11-10"
+    assert updated["end_date"] == "2027-11-12"
+    assert updated["age_cutoff_date"] == "2027-12-01"
+    assert updated["upi_ids"] == ["newupi@okicici", "backup@ptsbi"]
+    assert updated["max_non_mixed_events"] == 4
+    assert updated["max_mixed_events"] == 2
+    assert updated["status"] == "CLOSED"
+
+    # Verify persisted on public storefront GET
+    pub_res = await client.get(f"/api/v1/tournaments/{slug}")
+    assert pub_res.status_code == 200
+    assert pub_res.json()["upi_ids"] == ["newupi@okicici", "backup@ptsbi"]
+    assert pub_res.json()["title"] == "Updated Championship Title"
+
+    # 2. Empty or whitespace-only UPI list returns 400
+    bad_upi_res = await client.patch(
+        f"/api/v1/admin/tournaments/{t_id}",
+        json={"upi_ids": ["   "]},
+        headers=organizer_auth["headers"],
+    )
+    assert bad_upi_res.status_code == 400
+
+    # 3. Another organizer gets 403 Forbidden
+    other_reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "role": "organizer",
+            "full_name": "Other Organizer",
+            "email": f"other_org_{uuid.uuid4().hex[:6]}@example.com",
+            "phone": f"97{uuid.uuid4().int % 100000000:08d}",
+            "password": "OtherOrgPassword1!",
+        },
+        headers={"x-skip-rate-limit": "true"},
+    )
+    assert other_reg.status_code == 201
+    other_headers = {"Authorization": f"Bearer {other_reg.json()['access_token']}"}
+
+    forbidden_res = await client.patch(
+        f"/api/v1/admin/tournaments/{t_id}",
+        json={"title": "Hijacked Title"},
+        headers=other_headers,
+    )
+    assert forbidden_res.status_code == 403
+
+    # 4. Player token gets 403 Forbidden
+    player_res = await client.patch(
+        f"/api/v1/admin/tournaments/{t_id}",
+        json={"title": "Player Edit"},
+        headers=player_auth["headers"],
+    )
+    assert player_res.status_code == 403
+
+    # 5. Unknown ID returns 404 Not Found
+    missing_res = await client.patch(
+        f"/api/v1/admin/tournaments/{uuid.uuid4()}",
+        json={"title": "Missing"},
+        headers=organizer_auth["headers"],
+    )
+    assert missing_res.status_code == 404
+
+

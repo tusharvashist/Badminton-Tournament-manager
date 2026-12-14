@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Shield,
   Users,
+  Settings,
 } from 'lucide-react';
 import { fetchAdminTournaments, Tournament } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -132,13 +133,21 @@ export default function AdminDashboardRoot() {
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-800/80 flex items-center gap-2">
+                <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
                   <Link
                     href={`/admin/tournaments/${t.slug}`}
-                    className="min-h-[44px] flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition inline-flex items-center justify-center gap-1.5"
+                    className="min-h-[44px] flex-1 min-w-[100px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition inline-flex items-center justify-center gap-1.5"
                   >
                     <Shield className="w-3.5 h-3.5" />
                     <span>Manage</span>
+                  </Link>
+                  <Link
+                    href={`/admin/tournaments/${t.slug}/edit`}
+                    className="min-h-[44px] py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition inline-flex items-center gap-1"
+                    title="Edit Tournament Settings"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Edit Settings</span>
                   </Link>
                   <Link
                     href={`/admin/tournaments/${t.slug}/players`}
