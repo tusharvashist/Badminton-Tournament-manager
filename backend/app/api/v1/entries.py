@@ -456,6 +456,8 @@ async def _process_resubmit_payment(
 
         updated_entry_ids: List[str] = []
         for entry, _, _ in rows:
+            if entry.player1_id is None and p_phone and p_phone == _normalize_phone_digits(entry.player1_phone):
+                entry.player1_id = current_player.id
             entry.payment_id = new_payment.id
             entry.payment_status = EntryPaymentStatus.PAYMENT_DONE.value
             entry.rejection_comment = None

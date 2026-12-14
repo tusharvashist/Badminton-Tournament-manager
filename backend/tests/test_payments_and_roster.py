@@ -460,3 +460,144 @@ async def test_multi_entry_resubmit_payment_and_bulk_approve(
         headers=player_auth["headers"],
     )
     assert unauth_bulk.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_pay_later_registration_player_pay_dues_and_organizer_approval(
+    client, organizer_auth, player_auth, sample_tournament, async_db_session_factory, monkeypatch
+):
+    slug = sample_tournament["slug"]
+    cats = sample_tournament["categories_by_code"]
+
+    # 1. Player registers with pay_later=True and no UTR/screenshot
+    reg_res = await client.post(
+        f"/api/v1/tournaments/{slug}/register",
+        json={
+            "primary_player_name": player_auth["full_name"],
+            "primary_phone": player_auth["phone"],
+            "primary_dob": player_auth["dob"],
+            "primary_city": player_auth["city"],
+            "primary_gender": player_auth["gender"],
+            "pay_later": True,
+            "categories": [
+                {"category_id": cats["MS35+"]["id"], "category_code": "MS35+"},
+                {"category_id": cats["MD100+"]["id"], "category_code": "MD100+", "partner_confirmed": False},
+            ],
+        },
+        headers={**player_auth["headers"], "x-skip-rate-limit": "true"},
+    )
+    assert reg_res.status_code == 201, reg_res.text
+    reg_json = reg_res.json()
+    assert reg_json["pay_later"] is True
+    assert reg_json["payment_id"] is None
+    assert reg_json["payment_status"] == "PAYMENT_PENDING"
+    assert reg_json["utr_number"] == ""
+    assert float(reg_json["expected_amount"]) == 4500.0
+
+    # Verify DB: 0 PaymentSubmissions yet, 2 REGISTERED entries with PAYMENT_PENDING and no rejection_comment
+    async with async_db_session_factory() as session:
+        t_uuid = uuid.UUID(sample_tournament["id"])
+        pay_rows = (
+            await session.execute(
+                select(PaymentSubmission).where(PaymentSubmission.tournament_id == t_uuid)
+            )
+        ).scalars().all()
+        assert len(pay_rows) == 0
+
+        e_rows = (
+            await session.execute(select(Entry).where(Entry.tournament_id == t_uuid))
+        ).scalars().all()
+        assert len(e_rows) == 2
+        for e in e_rows:
+            assert e.status == "REGISTERED"
+            assert e.payment_status == "PAYMENT_PENDING"
+            assert e.rejection_comment is None
+            assert e.payment_id is None
+        entry_ids = [str(e.id) for e in e_rows]
+
+    # 2. GET /api/v1/players/me includes tournament_upi_ids and pending Pay Later entries
+    me_res = await client.get("/api/v1/players/me", headers=player_auth["headers"])
+    assert me_res.status_code == 200, me_res.text
+    me_regs = me_res.json()["registrations"]
+    assert len(me_regs) == 2
+    for r in me_regs:
+        assert r["payment_status"] == "PAYMENT_PENDING"
+        assert r["rejection_comment"] is None
+        assert r["utr_number"] is None
+        assert r["tournament_upi_ids"] == ["sampleorg@upi"]
+        assert r["primary_upi_id"] == "sampleorg@upi"
+
+    # 3. Organizer dashboard & players-roster distinguish unpaid Pay Later dues
+    dash1 = (
+        await client.get(f"/api/v1/admin/tournaments/{slug}/dashboard", headers=organizer_auth["headers"])
+    ).json()
+    assert dash1["analytics"]["total_unpaid_dues"] == 4500.0
+    assert dash1["analytics"]["total_pending_fees"] == 4500.0
+    assert dash1["analytics"]["unpaid_dues_count"] == 2
+    assert dash1["payments_queue"] == []
+
+    roster1 = (
+        await client.get(
+            f"/api/v1/admin/tournaments/{slug}/players-roster?payment_status=PAY_LATER",
+            headers=organizer_auth["headers"],
+        )
+    ).json()
+    assert roster1["summary"]["unpaid_pay_later_count"] == 2
+    assert roster1["summary"]["total_unpaid_dues"] == 4500
+    assert len(roster1["entries"]) == 2
+
+    # 4. Player pays dues from dashboard via /api/v1/entries/resubmit-payment
+    async def fake_upload(_file, tournament_slug):
+        return f"https://storage.test/{tournament_slug}/dues-{uuid.uuid4().hex[:6]}.jpg"
+
+    monkeypatch.setattr("app.api.v1.entries.compress_and_upload_receipt", fake_upload)
+
+    img = Image.new("RGB", (300, 300), color="navy")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+
+    dues_utr = f"PAYDUES{uuid.uuid4().hex[:6].upper()}"
+    pay_res = await client.post(
+        "/api/v1/entries/resubmit-payment",
+        data={
+            "data": json.dumps(
+                {
+                    "entry_ids": entry_ids,
+                    "utr_number": dues_utr,
+                    "upi_id_used": "sampleorg@upi",
+                }
+            )
+        },
+        files={"screenshot": ("dues.png", buf, "image/png")},
+        headers=player_auth["headers"],
+    )
+    assert pay_res.status_code == 200, pay_res.text
+    new_pay_id = pay_res.json()["payment_id"]
+    assert pay_res.json()["payment_status"] == "PAYMENT_DONE"
+
+    # 5. Organizer sees payment in queue & approves it -> APPROVED
+    dash2 = (
+        await client.get(f"/api/v1/admin/tournaments/{slug}/dashboard", headers=organizer_auth["headers"])
+    ).json()
+    assert len(dash2["payments_queue"]) == 1
+    assert dash2["payments_queue"][0]["id"] == new_pay_id
+    assert dash2["analytics"]["awaiting_verification_count"] == 2
+    assert dash2["analytics"]["unpaid_dues_count"] == 0
+
+    app_res = await client.post(
+        f"/api/v1/admin/payments/{new_pay_id}/approve",
+        headers=organizer_auth["headers"],
+    )
+    assert app_res.status_code == 200, app_res.text
+
+    roster2 = (
+        await client.get(
+            f"/api/v1/admin/tournaments/{slug}/players-roster",
+            headers=organizer_auth["headers"],
+        )
+    ).json()
+    assert roster2["summary"]["total_collected_fees"] == 4500
+    assert roster2["summary"]["approved_entries_count"] == 2
+    assert roster2["summary"]["total_unpaid_dues"] == 0
+

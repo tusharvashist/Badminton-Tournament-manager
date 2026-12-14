@@ -132,7 +132,7 @@ export default function AdminPlayersRosterPage() {
   };
 
   const nonApprovedEntries = useMemo(
-    () => (data?.entries || []).filter((e) => e.payment_status !== 'APPROVED'),
+    () => (data?.entries || []).filter((e) => e.payment_status !== 'APPROVED' && Boolean(e.payment_id)),
     [data]
   );
 
@@ -293,15 +293,16 @@ export default function AdminPlayersRosterPage() {
 
           <div className="rounded-2xl bg-slate-900/80 border border-amber-500/25 p-4">
             <div className="flex items-center justify-between text-xs text-amber-300">
-              <span>Pending / Rejected</span>
+              <span>Pending / Unpaid Dues</span>
               <AlertCircle className="w-4 h-4 text-amber-400" />
             </div>
             <div className="mt-1.5 text-2xl font-extrabold text-amber-300">
               ₹{summary.total_pending_fees.toLocaleString('en-IN')}
             </div>
             <div className="text-[11px] text-slate-400 mt-0.5">
-              {summary.payment_done_entries_count} verify • {summary.payment_pending_entries_count}{' '}
-              rejected
+              {summary.payment_done_entries_count} verify UTR •{' '}
+              {summary.unpaid_pay_later_count ?? 0} pay later •{' '}
+              {summary.rejected_entries_count ?? 0} rejected
             </div>
           </div>
         </section>
@@ -331,8 +332,10 @@ export default function AdminPlayersRosterPage() {
             >
               <option value="ALL">All Payment Statuses</option>
               <option value="APPROVED">Payment Accepted</option>
-              <option value="PAYMENT_DONE">Payment Done (Under Review)</option>
-              <option value="PAYMENT_PENDING">Payment Pending / Rejected</option>
+              <option value="PAYMENT_DONE">Paid — Verify UTR</option>
+              <option value="PAY_LATER">Payment Pending (Pay Later)</option>
+              <option value="REJECTED">Payment Rejected — Action Needed</option>
+              <option value="PAYMENT_PENDING">All Unpaid / Rejected</option>
             </select>
           </div>
 
@@ -433,7 +436,7 @@ export default function AdminPlayersRosterPage() {
                     <div key={entry.entry_id} className="p-4 space-y-3 text-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2.5 min-w-0">
-                          {entry.payment_status !== 'APPROVED' ? (
+                          {entry.payment_status !== 'APPROVED' && entry.payment_id ? (
                             <input
                               type="checkbox"
                               aria-label={`Select ${entry.player1_name} ${entry.category_code}`}
@@ -441,8 +444,10 @@ export default function AdminPlayersRosterPage() {
                               onChange={() => toggleSelectEntry(entry.entry_id)}
                               className="mt-1 h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500"
                             />
-                          ) : (
+                          ) : entry.payment_status === 'APPROVED' ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-500/70 mt-1 shrink-0" />
+                          ) : (
+                            <span className="w-4 h-4 mt-1 shrink-0" />
                           )}
                           <div className="min-w-0">
                             <div className="font-bold text-white truncate">{entry.player1_name}</div>
@@ -458,7 +463,11 @@ export default function AdminPlayersRosterPage() {
                         <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-emerald-300 font-bold">
                           {entry.category_code}
                         </span>
-                        <EntryPaymentStatusBadge status={entry.payment_status} />
+                        <EntryPaymentStatusBadge
+                          status={entry.payment_status}
+                          rejectionComment={entry.rejection_comment}
+                          reviewLabel="Paid — Verify UTR"
+                        />
                         {isDoubles && <PartnerStatusBadge confirmed={entry.partner_confirmed} />}
                       </div>
 
@@ -488,20 +497,25 @@ export default function AdminPlayersRosterPage() {
                       )}
 
                       <div className="flex items-center gap-2 pt-1">
-                        {entry.payment_status !== 'APPROVED' && (
+                        {entry.payment_status !== 'APPROVED' && entry.payment_id && (
                           <button
                             type="button"
-                            disabled={isBusy || !entry.payment_id}
+                            disabled={isBusy}
                             onClick={() => handleQuickApprove(entry)}
                             className="min-h-[44px] flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition disabled:opacity-50"
                           >
                             Approve
                           </button>
                         )}
-                        {entry.payment_status !== 'PAYMENT_PENDING' && (
+                        {entry.payment_status === 'PAYMENT_PENDING' && !entry.payment_id && (
+                          <span className="text-[11px] text-amber-300/90 font-medium">
+                            Awaiting player UPI payment
+                          </span>
+                        )}
+                        {entry.payment_status !== 'PAYMENT_PENDING' && entry.payment_id && (
                           <button
                             type="button"
-                            disabled={isBusy || !entry.payment_id}
+                            disabled={isBusy}
                             onClick={() => {
                               setRejectModalEntry(entry);
                               setRejectComment(entry.rejection_comment || '');
@@ -555,7 +569,7 @@ export default function AdminPlayersRosterPage() {
                       return (
                         <tr key={entry.entry_id} className="hover:bg-slate-800/30 transition">
                           <td className="py-3.5 px-3 align-top">
-                            {entry.payment_status !== 'APPROVED' ? (
+                            {entry.payment_status !== 'APPROVED' && entry.payment_id ? (
                               <input
                                 type="checkbox"
                                 aria-label={`Select ${entry.player1_name} ${entry.category_code}`}
@@ -563,9 +577,9 @@ export default function AdminPlayersRosterPage() {
                                 onChange={() => toggleSelectEntry(entry.entry_id)}
                                 className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-emerald-500 mt-0.5"
                               />
-                            ) : (
+                            ) : entry.payment_status === 'APPROVED' ? (
                               <CheckCircle2 className="w-4 h-4 text-emerald-500/60 mt-0.5" />
-                            )}
+                            ) : null}
                           </td>
 
                           <td className="py-3.5 px-4 align-top">
@@ -617,7 +631,11 @@ export default function AdminPlayersRosterPage() {
                           </td>
 
                           <td className="py-3.5 px-4 align-top space-y-1.5">
-                            <EntryPaymentStatusBadge status={entry.payment_status} />
+                            <EntryPaymentStatusBadge
+                              status={entry.payment_status}
+                              rejectionComment={entry.rejection_comment}
+                              reviewLabel="Paid — Verify UTR"
+                            />
                             {entry.rejection_comment && (
                               <div className="text-[11px] text-rose-300 max-w-xs">
                                 {entry.rejection_comment}
@@ -627,10 +645,10 @@ export default function AdminPlayersRosterPage() {
 
                           <td className="py-3.5 px-4 align-top text-right">
                             <div className="inline-flex items-center gap-1.5">
-                              {entry.payment_status !== 'APPROVED' && (
+                              {entry.payment_status !== 'APPROVED' && entry.payment_id && (
                                 <button
                                   type="button"
-                                  disabled={isBusy || !entry.payment_id}
+                                  disabled={isBusy}
                                   onClick={() => handleQuickApprove(entry)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition disabled:opacity-50"
                                 >
@@ -638,10 +656,15 @@ export default function AdminPlayersRosterPage() {
                                   Approve
                                 </button>
                               )}
-                              {entry.payment_status !== 'PAYMENT_PENDING' && (
+                              {entry.payment_status === 'PAYMENT_PENDING' && !entry.payment_id && (
+                                <span className="text-[11px] text-amber-300/90 font-medium">
+                                  Awaiting UPI
+                                </span>
+                              )}
+                              {entry.payment_status !== 'PAYMENT_PENDING' && entry.payment_id && (
                                 <button
                                   type="button"
-                                  disabled={isBusy || !entry.payment_id}
+                                  disabled={isBusy}
                                   onClick={() => {
                                     setRejectModalEntry(entry);
                                     setRejectComment(entry.rejection_comment || '');

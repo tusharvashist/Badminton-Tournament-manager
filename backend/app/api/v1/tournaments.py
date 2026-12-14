@@ -1064,25 +1064,40 @@ async def register_for_tournament(
             detail=f"Registrations are currently closed for this tournament (Status: {tournament.status})."
         )
 
-    # 3. Clean and Validate UTR Number (Standard 12-digit Indian UPI UTR)
-    clean_utr = reg_req.utr_number.strip().upper()
-    if len(clean_utr) < 6:
-        raise HTTPException(status_code=400, detail="UTR / Reference Number is too short (must be at least 6 characters).")
-
-    # Strict Duplicate (tournament_id, utr_number) Check
-    utr_exists_stmt = select(PaymentSubmission).where(
-        and_(
-            PaymentSubmission.tournament_id == tournament.id,
-            func.upper(PaymentSubmission.utr_number) == clean_utr
-        )
+    # 3. Clean and Validate UTR Number (skip when pay_later=True)
+    is_pay_later = bool(getattr(reg_req, "pay_later", False))
+    clean_upi = (reg_req.upi_id_used or "").strip() or (
+        tournament.upi_ids[0] if getattr(tournament, "upi_ids", None) else "badminton@upi"
     )
-    existing_utr = (await db.execute(utr_exists_stmt)).scalar_one_or_none()
+    clean_utr = ""
 
-    if existing_utr:
-        raise HTTPException(
-            status_code=400,
-            detail=f"UTR reference number '{clean_utr}' has already been submitted for this tournament. Duplicate payment submissions are not allowed."
+    if not is_pay_later:
+        if len(clean_upi) < 5:
+            raise HTTPException(
+                status_code=400,
+                detail="Organizer UPI ID is required when paying now.",
+            )
+        clean_utr = (reg_req.utr_number or "").strip().upper()
+        if len(clean_utr) < 6:
+            raise HTTPException(
+                status_code=400,
+                detail="UTR / Reference Number is too short (must be at least 6 characters).",
+            )
+
+        # Strict Duplicate (tournament_id, utr_number) Check
+        utr_exists_stmt = select(PaymentSubmission).where(
+            and_(
+                PaymentSubmission.tournament_id == tournament.id,
+                func.upper(PaymentSubmission.utr_number) == clean_utr
+            )
         )
+        existing_utr = (await db.execute(utr_exists_stmt)).scalar_one_or_none()
+
+        if existing_utr:
+            raise HTTPException(
+                status_code=400,
+                detail=f"UTR reference number '{clean_utr}' has already been submitted for this tournament. Duplicate payment submissions are not allowed."
+            )
 
     # 4. Lookup and Validate Selected Categories
     cat_by_id = {str(c.id): c for c in tournament.categories}
@@ -1276,23 +1291,25 @@ async def register_for_tournament(
             )
         )
 
-    # 7. Compress & Upload Payment Screenshot (Supabase Storage or local /uploads/receipts fallback)
-    candidate_url = (reg_req.screenshot_url or "").strip()
-    if candidate_url.lower().startswith("data:") or (
-        candidate_url and not (candidate_url.startswith("http://") or candidate_url.startswith("https://") or candidate_url.startswith("/uploads/"))
-    ):
-        candidate_url = ""
+    # 7. Compress & Upload Payment Screenshot (only when not pay_later)
+    screenshot_url = ""
+    if not is_pay_later:
+        candidate_url = (reg_req.screenshot_url or "").strip()
+        if candidate_url.lower().startswith("data:") or (
+            candidate_url and not (candidate_url.startswith("http://") or candidate_url.startswith("https://") or candidate_url.startswith("/uploads/"))
+        ):
+            candidate_url = ""
 
-    screenshot_url = candidate_url
-    if uploaded_screenshot is not None:
-        screenshot_url = await compress_and_upload_receipt(uploaded_screenshot, slug)
-    elif not screenshot_url:
-        screenshot_url = ""
+        screenshot_url = candidate_url
+        if uploaded_screenshot is not None:
+            screenshot_url = await compress_and_upload_receipt(uploaded_screenshot, slug)
+        elif not screenshot_url:
+            screenshot_url = ""
 
     # 8. Generate Dynamic UPI Deep Link & QR Code
     ref_id = f"BM-{uuid.uuid4().hex[:8].upper()}"
     upi_link = generate_upi_payment_link(
-        upi_id=reg_req.upi_id_used,
+        upi_id=clean_upi,
         payee_name=tournament.title[:30],
         amount=float(total_amount),
         transaction_note=f"Reg {ref_id} {reg_req.primary_player_name[:12]}",
@@ -1335,20 +1352,22 @@ async def register_for_tournament(
             plan["db_p2_id"] = None
             plan["p2_phone"] = None
 
-    new_payment_id = uuid.uuid4()
     now_utc = datetime.now(timezone.utc)
-    payment = PaymentSubmission(
-        id=new_payment_id,
-        tournament_id=tournament.id,
-        primary_player_name=reg_req.primary_player_name.strip(),
-        primary_phone=clean_phone,
-        upi_id_used=reg_req.upi_id_used.strip(),
-        expected_amount=total_amount,
-        utr_number=clean_utr,
-        screenshot_url=screenshot_url,
-        verification_status=PaymentVerificationStatus.PENDING.value,
-        created_at=now_utc
-    )
+    payment: Optional[PaymentSubmission] = None
+    if not is_pay_later:
+        payment = PaymentSubmission(
+            id=uuid.uuid4(),
+            tournament_id=tournament.id,
+            primary_player_name=reg_req.primary_player_name.strip(),
+            primary_phone=clean_phone,
+            upi_id_used=clean_upi,
+            expected_amount=total_amount,
+            utr_number=clean_utr,
+            screenshot_url=screenshot_url,
+            verification_status=PaymentVerificationStatus.PENDING.value,
+            created_at=now_utc
+        )
+
     entries_list = []
     for (item, cat), plan in zip(category_inputs, pending_partner_plans):
         entry_id = uuid.uuid4()
@@ -1356,7 +1375,7 @@ async def register_for_tournament(
             id=entry_id,
             tournament_id=tournament.id,
             category_id=cat.id,
-            payment_id=payment.id,
+            payment_id=payment.id if payment else None,
             player1_id=linked_player1_id,
             player1_name=reg_req.primary_player_name.strip(),
             player1_phone=clean_phone,
@@ -1369,7 +1388,11 @@ async def register_for_tournament(
             partner_confirmed=plan["partner_confirmed"],
             club_or_pool_group=reg_req.club_or_pool_group.strip() if reg_req.club_or_pool_group else None,
             entry_fee=int(round(float(cat.entry_fee or 0))),
-            payment_status=EntryPaymentStatus.PAYMENT_DONE.value,
+            payment_status=(
+                EntryPaymentStatus.PAYMENT_PENDING.value
+                if is_pay_later
+                else EntryPaymentStatus.PAYMENT_DONE.value
+            ),
             rejection_comment=None,
             status=EntryStatus.REGISTERED.value,
             created_at=now_utc
@@ -1377,14 +1400,16 @@ async def register_for_tournament(
         entries_list.append(entry)
 
     try:
-        db.add(payment)
-        await db.flush()
+        if payment is not None:
+            db.add(payment)
+            await db.flush()
 
         for entry in entries_list:
             db.add(entry)
 
         await db.commit()
-        await db.refresh(payment)
+        if payment is not None:
+            await db.refresh(payment)
     except Exception as e:
         logger.error(f"Database error during tournament registration commit: {e}", exc_info=True)
         try:
@@ -1405,21 +1430,30 @@ async def register_for_tournament(
 
     return TournamentRegistrationResponse(
         success=True,
+        pay_later=is_pay_later,
         registration_ref=ref_id,
-        payment_id=payment.id,
-        primary_player_name=payment.primary_player_name,
-        primary_phone=payment.primary_phone,
+        payment_id=payment.id if payment else None,
+        primary_player_name=reg_req.primary_player_name.strip(),
+        primary_phone=clean_phone,
         expected_amount=total_amount,
-        utr_number=payment.utr_number,
-        screenshot_url=payment.screenshot_url,
-        verification_status=payment.verification_status,
+        utr_number=payment.utr_number if payment else "",
+        screenshot_url=payment.screenshot_url if payment else "",
+        verification_status=payment.verification_status if payment else EntryPaymentStatus.PAYMENT_PENDING.value,
+        payment_status=EntryPaymentStatus.PAYMENT_PENDING.value if is_pay_later else EntryPaymentStatus.PAYMENT_DONE.value,
         registered_categories=registered_cats_info,
         upi_deep_link=upi_link,
         qr_code_data_uri=qr_data_uri,
-        created_at=payment.created_at or datetime.now(timezone.utc),
+        created_at=(payment.created_at if payment else now_utc) or now_utc,
         message=(
-            f"Successfully registered for {len(registered_cats_info)} event(s) in '{tournament.title}'. "
-            f"Expected total fee ₹{total_amount:.2f}. Payment with UTR {clean_utr} is queued for verification."
+            (
+                f"Spot reserved for {len(registered_cats_info)} event(s) in '{tournament.title}'! "
+                f"Pending dues ₹{total_amount:.2f} can be paid anytime from your Player Dashboard."
+            )
+            if is_pay_later
+            else (
+                f"Successfully registered for {len(registered_cats_info)} event(s) in '{tournament.title}'. "
+                f"Expected total fee ₹{total_amount:.2f}. Payment with UTR {clean_utr} is queued for verification."
+            )
         )
     )
 
@@ -1578,16 +1612,20 @@ async def get_tournament_admin_dashboard(
             for e in linked_entries
         ]
 
-    # 4. Compute Live Analytics (strictly zero when empty; respects per-entry partial approvals)
+    # 4. Compute Live Analytics (strictly zero when empty; respects per-entry partial approvals and Pay Later dues)
     def _is_entry_paid(e: Dict[str, Any]) -> bool:
         return e.get("payment_status") == EntryPaymentStatus.APPROVED.value or e.get("status") == "CONFIRMED"
 
     def _is_entry_rejected(e: Dict[str, Any]) -> bool:
-        return e.get("payment_status") == EntryPaymentStatus.PAYMENT_PENDING.value
+        return e.get("payment_status") == EntryPaymentStatus.PAYMENT_PENDING.value and bool(e.get("rejection_comment"))
+
+    def _is_entry_pay_later(e: Dict[str, Any]) -> bool:
+        return e.get("payment_status") == EntryPaymentStatus.PAYMENT_PENDING.value and not e.get("rejection_comment")
 
     if entries:
         total_approved_fees = sum(float(e.get("entry_fee") or 0) for e in entries if _is_entry_paid(e))
         total_rejected_fees = sum(float(e.get("entry_fee") or 0) for e in entries if _is_entry_rejected(e))
+        total_unpaid_dues = sum(float(e.get("entry_fee") or 0) for e in entries if _is_entry_pay_later(e))
         total_pending_fees = sum(
             float(e.get("entry_fee") or 0)
             for e in entries
@@ -1597,6 +1635,12 @@ async def get_tournament_admin_dashboard(
         total_approved_fees = sum(p["expected_amount"] for p in payments if p["verification_status"] == "APPROVED")
         total_pending_fees = sum(p["expected_amount"] for p in payments if p["verification_status"] == "PENDING")
         total_rejected_fees = sum(p["expected_amount"] for p in payments if p["verification_status"] == "REJECTED")
+        total_unpaid_dues = 0.0
+
+    unpaid_dues_count = sum(1 for e in entries if _is_entry_pay_later(e))
+    awaiting_verification_count = sum(
+        1 for e in entries if e.get("payment_status") == EntryPaymentStatus.PAYMENT_DONE.value
+    )
 
     # Confirmed (paid) entries and unique paid players
     confirmed_entries = [e for e in entries if _is_entry_paid(e)]
@@ -1719,6 +1763,9 @@ async def get_tournament_admin_dashboard(
             "total_approved_fees": total_approved_fees,
             "total_pending_fees": total_pending_fees,
             "total_rejected_fees": total_rejected_fees,
+            "total_unpaid_dues": total_unpaid_dues,
+            "unpaid_dues_count": unpaid_dues_count,
+            "awaiting_verification_count": awaiting_verification_count,
             "total_confirmed_players": len(confirmed_players_set),
             "total_confirmed_entries": len(confirmed_entries),
             "total_pending_entries": len(pending_entries),
@@ -1953,6 +2000,9 @@ async def get_admin_tournament_players_roster(
     approved_entries_count = 0
     payment_done_entries_count = 0
     payment_pending_entries_count = 0
+    unpaid_pay_later_count = 0
+    rejected_entries_count = 0
+    total_unpaid_dues = 0
 
     for entry_row in entry_rows:
         cat = cat_by_id.get(entry_row.category_id)
@@ -1975,6 +2025,11 @@ async def get_admin_tournament_players_roster(
         elif eff_payment_status == EntryPaymentStatus.PAYMENT_PENDING.value:
             total_pending_fees += eff_fee
             payment_pending_entries_count += 1
+            if getattr(entry_row, "rejection_comment", None):
+                rejected_entries_count += 1
+            else:
+                unpaid_pay_later_count += 1
+                total_unpaid_dues += eff_fee
         else:
             total_pending_fees += eff_fee
             payment_done_entries_count += 1
@@ -2028,7 +2083,18 @@ async def get_admin_tournament_players_roster(
 
     if payment_status and payment_status.strip() and payment_status.strip().upper() != "ALL":
         ps_filter = payment_status.strip().upper()
-        filtered = [r for r in filtered if r["payment_status"].upper() == ps_filter]
+        if ps_filter == "PAY_LATER":
+            filtered = [
+                r for r in filtered
+                if r["payment_status"].upper() == EntryPaymentStatus.PAYMENT_PENDING.value and not r.get("rejection_comment")
+            ]
+        elif ps_filter == "REJECTED":
+            filtered = [
+                r for r in filtered
+                if r["payment_status"].upper() == EntryPaymentStatus.PAYMENT_PENDING.value and bool(r.get("rejection_comment"))
+            ]
+        else:
+            filtered = [r for r in filtered if r["payment_status"].upper() == ps_filter]
 
     if search and search.strip():
         q = search.strip().lower()
@@ -2068,9 +2134,12 @@ async def get_admin_tournament_players_roster(
             "filtered_entries": len(filtered),
             "total_collected_fees": total_collected_fees,
             "total_pending_fees": total_pending_fees,
+            "total_unpaid_dues": total_unpaid_dues,
             "approved_entries_count": approved_entries_count,
             "payment_done_entries_count": payment_done_entries_count,
             "payment_pending_entries_count": payment_pending_entries_count,
+            "unpaid_pay_later_count": unpaid_pay_later_count,
+            "rejected_entries_count": rejected_entries_count,
         },
         "entries": filtered,
     }

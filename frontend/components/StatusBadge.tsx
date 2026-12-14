@@ -77,7 +77,15 @@ export function TournamentStatusBadge({ status }: { status: string }) {
   return <StatusBadge tone="slate" label={status ? status.replace(/_/g, ' ') : 'Draft'} />;
 }
 
-export function EntryPaymentStatusBadge({ status }: { status?: string | null }) {
+export function EntryPaymentStatusBadge({
+  status,
+  rejectionComment,
+  reviewLabel = 'Payment Done (Under Review)',
+}: {
+  status?: string | null;
+  rejectionComment?: string | null;
+  reviewLabel?: string;
+}) {
   if (status === 'APPROVED') {
     return (
       <StatusBadge
@@ -88,18 +96,27 @@ export function EntryPaymentStatusBadge({ status }: { status?: string | null }) 
     );
   }
   if (status === 'PAYMENT_PENDING') {
+    if (rejectionComment && rejectionComment.trim()) {
+      return (
+        <StatusBadge
+          tone="rose"
+          label="Payment Rejected — Action Needed"
+          icon={<ShieldAlert className="w-3 h-3" />}
+        />
+      );
+    }
     return (
       <StatusBadge
-        tone="rose"
-        label="Payment Rejected — Payment Pending"
-        icon={<ShieldAlert className="w-3 h-3" />}
+        tone="amber"
+        label="Payment Pending (Pay Later)"
+        icon={<Clock className="w-3 h-3" />}
       />
     );
   }
   return (
     <StatusBadge
       tone="sky"
-      label="Payment Done (Under Review)"
+      label={reviewLabel}
       icon={<Clock className="w-3 h-3" />}
     />
   );

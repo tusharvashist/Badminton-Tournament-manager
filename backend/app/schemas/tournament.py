@@ -164,8 +164,9 @@ class TournamentRegistrationRequest(BaseModel):
     primary_city: str = Field(..., min_length=2, max_length=100)
     primary_gender: Optional[str] = Field("MALE", example="MALE")  # MALE, FEMALE
     club_or_pool_group: Optional[str] = Field(None, max_length=100)
-    upi_id_used: str = Field(..., min_length=5, max_length=100)
-    utr_number: str = Field(..., min_length=6, max_length=30)
+    pay_later: bool = Field(default=False)
+    upi_id_used: Optional[str] = Field(default=None, max_length=100)
+    utr_number: Optional[str] = Field(default=None, max_length=30)
     screenshot_url: Optional[str] = None
     categories: List[TournamentRegistrationCategoryItem] = Field(..., min_items=1)
 
@@ -183,14 +184,16 @@ class RegisteredCategoryInfo(BaseModel):
 
 class TournamentRegistrationResponse(BaseModel):
     success: bool = True
+    pay_later: bool = False
     registration_ref: str
-    payment_id: uuid.UUID
+    payment_id: Optional[uuid.UUID] = None
     primary_player_name: str
     primary_phone: str
     expected_amount: Decimal
-    utr_number: str
-    screenshot_url: str
-    verification_status: str
+    utr_number: str = ""
+    screenshot_url: str = ""
+    verification_status: str = "PENDING"
+    payment_status: str = "PAYMENT_DONE"
     registered_categories: List[RegisteredCategoryInfo]
     upi_deep_link: str
     qr_code_data_uri: str

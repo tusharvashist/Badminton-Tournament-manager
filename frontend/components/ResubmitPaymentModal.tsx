@@ -20,6 +20,7 @@ import { formatFriendlyError } from '@/lib/utils';
 export interface RetryPaymentModalContext {
   tournamentTitle: string;
   tournamentSlug: string;
+  upiIds?: string[];
   pendingEntries: PlayerRegistrationItem[];
   initialSelectedIds: string[];
 }
@@ -104,6 +105,38 @@ export default function ResubmitPaymentModal({
     };
   }, [context, totalAmount]);
 
+  const hasAnyRejection = useMemo(
+    () => context?.pendingEntries.some((e) => Boolean(e.rejection_comment && e.rejection_comment.trim())) ?? false,
+    [context]
+  );
+
+  const fallbackUpiId = useMemo(() => {
+    if (!context) return '';
+    return (
+      context.upiIds?.[0] ||
+      context.pendingEntries.find((e) => e.primary_upi_id)?.primary_upi_id ||
+      context.pendingEntries.find((e) => e.tournament_upi_ids && e.tournament_upi_ids.length > 0)
+        ?.tournament_upi_ids?.[0] ||
+      ''
+    );
+  }, [context]);
+
+  const effectiveUpiId = qrData?.upi_id || fallbackUpiId;
+  const effectiveUpiLink =
+    qrData?.upi_link ||
+    (effectiveUpiId && totalAmount > 0 && context
+      ? `upi://pay?pa=${encodeURIComponent(effectiveUpiId)}&pn=${encodeURIComponent(
+          context.tournamentTitle.slice(0, 30)
+        )}&am=${totalAmount}&cu=INR&tn=Tournament+Dues`
+      : '');
+  const effectiveQrSrc =
+    qrData?.qr_code_data_uri ||
+    (effectiveUpiLink
+      ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+          effectiveUpiLink
+        )}`
+      : '');
+
   if (!context) return null;
 
   const toggleEntry = (entryId: string) => {
@@ -127,12 +160,12 @@ export default function ResubmitPaymentModal({
     setSubmitting(true);
     setError(null);
     try {
-      const res = await resubmitMultiEntryPayment({
-        entry_ids: selectedIds,
-        utr_number: cleanUtr,
-        upi_id_used: qrData?.upi_id || '',
-        screenshotFile,
-      });
+        const res = await resubmitMultiEntryPayment({
+          entry_ids: selectedIds,
+          utr_number: cleanUtr,
+          upi_id_used: effectiveUpiId,
+          screenshotFile,
+        });
       await onSuccess({
         entry_ids: res.entry_ids || selectedIds,
         payment_id: res.payment_id,
@@ -152,10 +185,17 @@ export default function ResubmitPaymentModal({
       <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl">
         <div className="sticky top-0 z-10 px-5 py-4 bg-slate-900/95 backdrop-blur border-b border-slate-800 flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-white">Retry Payment / Submit New UTR</h3>
+            <h3 className="text-base font-bold text-white">
+              {hasAnyRejection ? 'Retry Payment / Submit New UTR' : 'Pay Dues / Submit UTR'}
+            </h3>
             <p className="text-xs text-slate-400 mt-0.5">{context.tournamentTitle}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close modal" className="text-slate-400 hover:text-white p-1">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-slate-400 hover:text-white p-1"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -232,11 +272,11 @@ export default function ResubmitPaymentModal({
 
           <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 flex flex-col sm:flex-row items-center gap-4">
             <div className="shrink-0 w-28 h-28 rounded-xl bg-white p-1.5 flex items-center justify-center">
-              {qrLoading ? (
+              {qrLoading && !effectiveQrSrc ? (
                 <div className="text-[11px] text-slate-600 font-semibold text-center">Loading QR...</div>
-              ) : qrData?.qr_code_data_uri ? (
+              ) : effectiveQrSrc ? (
                 <img
-                  src={qrData.qr_code_data_uri}
+                  src={effectiveQrSrc}
                   alt="UPI Payment QR Code"
                   className="w-full h-full object-contain"
                 />
@@ -245,22 +285,22 @@ export default function ResubmitPaymentModal({
               )}
             </div>
 
-            <div className="flex-1 text-center sm:text-left space-y-1">
+            <div className="flex-1 text-center sm:text-left space-y-1.5">
               <div className="text-xs font-semibold text-slate-400">Amount Payable</div>
               <div className="text-2xl font-extrabold text-emerald-400">
                 ₹{totalAmount.toLocaleString('en-IN')}
               </div>
-              {qrData?.upi_id && (
+              {effectiveUpiId && (
                 <div className="text-xs font-mono text-slate-300">
-                  UPI: <span className="text-white font-semibold">{qrData.upi_id}</span>
+                  UPI: <span className="text-white font-semibold">{effectiveUpiId}</span>
                 </div>
               )}
-              {qrData?.upi_link && (
+              {effectiveUpiLink && (
                 <a
-                  href={qrData.upi_link}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-400 hover:underline pt-0.5"
+                  href={effectiveUpiLink}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-xs font-bold text-cyan-300 transition"
                 >
-                  Open UPI App <ExternalLink className="w-3 h-3" />
+                  Open UPI App to Pay <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               )}
             </div>

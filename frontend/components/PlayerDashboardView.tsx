@@ -457,45 +457,62 @@ export default function PlayerDashboardView() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {multiPendingGroups.map(([tid, grp]) => (
-                    <div
-                      key={`pay-all-${tid}`}
-                      className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="text-xs text-rose-200">
-                        <strong className="text-white">{grp.title}:</strong> {grp.entries.length}{' '}
-                        pending categories (
-                        <span className="font-bold text-amber-300">
-                          {formatCurrency(grp.totalFee)}
-                        </span>
-                        )
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setResubmitContext({
-                            tournamentTitle: grp.title,
-                            tournamentSlug: grp.slug,
-                            pendingEntries: grp.entries,
-                            initialSelectedIds: grp.entries.map((e) => e.entry_id),
-                          })
-                        }
-                        className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition shrink-0"
+                  {multiPendingGroups.map(([tid, grp]) => {
+                    const grpHasRejection = grp.entries.some((e) =>
+                      Boolean(e.rejection_comment && e.rejection_comment.trim())
+                    );
+                    return (
+                      <div
+                        key={`pay-all-${tid}`}
+                        className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          grpHasRejection
+                            ? 'bg-rose-500/10 border-rose-500/30'
+                            : 'bg-amber-500/10 border-amber-500/30'
+                        }`}
                       >
-                        Pay All Pending Categories ({formatCurrency(grp.totalFee)})
-                      </button>
-                    </div>
-                  ))}
+                        <div className={`text-xs ${grpHasRejection ? 'text-rose-200' : 'text-amber-200'}`}>
+                          <strong className="text-white">{grp.title}:</strong> {grp.entries.length}{' '}
+                          pending categories (
+                          <span className="font-bold text-amber-300">
+                            {formatCurrency(grp.totalFee)}
+                          </span>
+                          )
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setResubmitContext({
+                              tournamentTitle: grp.title,
+                              tournamentSlug: grp.slug,
+                              upiIds: grp.entries.find((e) => e.tournament_upi_ids?.length)
+                                ?.tournament_upi_ids,
+                              pendingEntries: grp.entries,
+                              initialSelectedIds: grp.entries.map((e) => e.entry_id),
+                            })
+                          }
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition shrink-0"
+                        >
+                          {grpHasRejection ? 'Pay All Pending Categories' : 'Pay All Pending Dues'} (
+                          {formatCurrency(grp.totalFee)})
+                        </button>
+                      </div>
+                    );
+                  })}
 
                   {registrations.map((reg) => {
                     const effPaymentStatus = getEffectivePaymentStatus(reg);
-                    const isRejected = effPaymentStatus === 'PAYMENT_PENDING';
+                    const isPaymentPending = effPaymentStatus === 'PAYMENT_PENDING';
+                    const hasRejection = Boolean(reg.rejection_comment && reg.rejection_comment.trim());
 
                     return (
                       <div
                         key={reg.entry_id}
                         className={`p-4 rounded-xl bg-slate-950 border space-y-3 ${
-                          isRejected ? 'border-rose-500/40' : 'border-slate-800'
+                          isPaymentPending
+                            ? hasRejection
+                              ? 'border-rose-500/40'
+                              : 'border-amber-500/40'
+                            : 'border-slate-800'
                         }`}
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -522,7 +539,10 @@ export default function PlayerDashboardView() {
                           </div>
 
                           <div className="flex items-center gap-2 flex-wrap shrink-0">
-                            <EntryPaymentStatusBadge status={effPaymentStatus} />
+                            <EntryPaymentStatusBadge
+                              status={effPaymentStatus}
+                              rejectionComment={reg.rejection_comment}
+                            />
 
                             {reg.event_type !== 'SINGLES' && reg.partner_confirmed === false && (
                               <button
@@ -549,7 +569,7 @@ export default function PlayerDashboardView() {
                               </button>
                             )}
 
-                            {isRejected && (
+                            {isPaymentPending && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -561,6 +581,7 @@ export default function PlayerDashboardView() {
                                   setResubmitContext({
                                     tournamentTitle: reg.tournament_title,
                                     tournamentSlug: reg.tournament_slug,
+                                    upiIds: reg.tournament_upi_ids,
                                     pendingEntries:
                                       sameTournamentPending.length > 0
                                         ? sameTournamentPending
@@ -570,7 +591,9 @@ export default function PlayerDashboardView() {
                                 }}
                                 className="min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition"
                               >
-                                Retry Payment
+                                {hasRejection
+                                  ? 'Retry Payment'
+                                  : `Pay Dues (${formatCurrency(reg.entry_fee)})`}
                               </button>
                             )}
 
@@ -586,10 +609,14 @@ export default function PlayerDashboardView() {
                           </div>
                         </div>
 
-                        {isRejected && (
+                        {isPaymentPending && hasRejection && (
                           <InlineAlert variant="error" title="Organizer Comment">
-                            {reg.rejection_comment ||
-                              'Payment incomplete or rejected. Your spot remains active — submit a new UTR to complete payment.'}
+                            {reg.rejection_comment}
+                          </InlineAlert>
+                        )}
+                        {isPaymentPending && !hasRejection && (
+                          <InlineAlert variant="warning" title="Pay Later Reservation">
+                            Spot reserved! Pay your pending fee via UPI to confirm your spot in the draw.
                           </InlineAlert>
                         )}
                       </div>

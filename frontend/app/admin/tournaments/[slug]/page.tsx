@@ -61,6 +61,7 @@ import LoadingState from '@/components/LoadingState';
 import {
   TournamentStatusBadge,
   PaymentVerificationBadge,
+  EntryPaymentStatusBadge,
   EntryStatusBadge,
   MatchStatusBadge,
   PartnerStatusBadge,
@@ -777,6 +778,12 @@ export default function OrganizerAdminDashboard() {
             </div>
             <div className="text-[11px] text-amber-300">
               {formatCurrency(analytics.total_pending_fees)} pending
+              {(analytics.total_unpaid_dues || 0) > 0 && (
+                <span className="text-slate-400">
+                  {' '}
+                  • {formatCurrency(analytics.total_unpaid_dues || 0)} Pay Later
+                </span>
+              )}
             </div>
           </div>
 
@@ -1116,6 +1123,11 @@ export default function OrganizerAdminDashboard() {
                           {e.category_code}
                         </span>
                         <EntryStatusBadge status={e.status} />
+                        <EntryPaymentStatusBadge
+                          status={e.payment_status}
+                          rejectionComment={e.rejection_comment}
+                          reviewLabel="Paid — Verify UTR"
+                        />
                         {e.event_type === 'DOUBLES' && (
                           <PartnerStatusBadge confirmed={e.partner_confirmed !== false} />
                         )}
@@ -1327,7 +1339,14 @@ export default function OrganizerAdminDashboard() {
                             )}
                           </td>
                           <td className="py-3 px-3 text-right">
-                            <EntryStatusBadge status={e.status} />
+                            <div className="inline-flex flex-col items-end gap-1">
+                              <EntryStatusBadge status={e.status} />
+                              <EntryPaymentStatusBadge
+                                status={e.payment_status}
+                                rejectionComment={e.rejection_comment}
+                                reviewLabel="Paid — Verify UTR"
+                              />
+                            </div>
                           </td>
                         </tr>
                       ))

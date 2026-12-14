@@ -99,6 +99,13 @@ async def get_my_player_dashboard(
             )
             rejection_comment_val = entry_row.rejection_comment
             utr_number_val = pay_row.utr_number if pay_row else None
+            raw_upis = getattr(tourney_row, "upi_ids", None)
+            tourney_upis = (
+                [str(u).strip() for u in raw_upis if isinstance(u, str) and u.strip()]
+                if isinstance(raw_upis, list)
+                else []
+            )
+            primary_upi = tourney_upis[0] if tourney_upis else None
 
             eid_str = str(entry_row.id)
             entry_ids_set.add(entry_row.id)
@@ -119,6 +126,8 @@ async def get_my_player_dashboard(
                     tournament_start_date=str(tourney_row.start_date)
                     if getattr(tourney_row, "start_date", None)
                     else None,
+                    tournament_upi_ids=tourney_upis,
+                    primary_upi_id=primary_upi,
                     category_id=cat_row.id,
                     category_code=cat_row.code,
                     category_name=cat_row.name,

@@ -46,8 +46,8 @@ class Entry(Base):
     )
     payment_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("payment_submissions.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("payment_submissions.id", ondelete="SET NULL"),
+        nullable=True,
         index=True
     )
     player1_id = Column(

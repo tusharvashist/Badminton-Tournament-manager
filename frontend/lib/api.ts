@@ -143,6 +143,9 @@ export interface AdminDashboardData {
     total_approved_fees: number;
     total_pending_fees: number;
     total_rejected_fees: number;
+    total_unpaid_dues?: number;
+    unpaid_dues_count?: number;
+    awaiting_verification_count?: number;
     total_confirmed_players: number;
     total_confirmed_entries: number;
     total_pending_entries: number;
@@ -294,14 +297,16 @@ export interface RegistrationSubmissionData {
 
 export interface RegistrationSuccessResponse {
   success: boolean;
+  pay_later?: boolean;
   registration_ref: string;
-  payment_id: string;
+  payment_id: string | null;
   primary_player_name: string;
   primary_phone: string;
   expected_amount: number;
   utr_number: string;
   screenshot_url: string;
   verification_status: string;
+  payment_status?: string;
   registered_categories: Array<{
     category_id: string;
     category_code: string;
@@ -665,6 +670,8 @@ export interface PlayerRegistrationItem {
   tournament_title: string;
   tournament_venue?: string | null;
   tournament_start_date?: string | null;
+  tournament_upi_ids?: string[];
+  primary_upi_id?: string | null;
   category_id: string;
   category_code: string;
   category_name: string;
@@ -1093,9 +1100,12 @@ export interface AdminPlayersRosterResponse {
     filtered_entries: number;
     total_collected_fees: number;
     total_pending_fees: number;
+    total_unpaid_dues?: number;
     approved_entries_count: number;
     payment_done_entries_count: number;
     payment_pending_entries_count: number;
+    unpaid_pay_later_count?: number;
+    rejected_entries_count?: number;
   };
   entries: AdminPlayersRosterEntry[];
 }

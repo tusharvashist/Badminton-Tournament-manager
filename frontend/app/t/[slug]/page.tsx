@@ -95,6 +95,7 @@ export default function TournamentStorefrontPage() {
   const [selectedCats, setSelectedCats] = useState<Record<string, DoublesPartnerDraft>>({});
 
   // Step 3: Payment details
+  const [paymentMode, setPaymentMode] = useState<'PAY_NOW' | 'PAY_LATER'>('PAY_NOW');
   const [selectedUpi, setSelectedUpi] = useState<string>('');
   const [utrNumber, setUtrNumber] = useState('');
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
@@ -558,8 +559,9 @@ export default function TournamentStorefrontPage() {
       }
     }
 
+    const isPayLater = paymentMode === 'PAY_LATER';
     const cleanUtr = utrNumber.trim();
-    if (!cleanUtr || cleanUtr.length < 6) {
+    if (!isPayLater && (!cleanUtr || cleanUtr.length < 6)) {
       setSubmitError('Enter a valid UPI UTR / reference number.');
       return;
     }
@@ -601,14 +603,15 @@ export default function TournamentStorefrontPage() {
         primary_city: p1City.trim(),
         primary_gender: p1Gender,
         club_or_pool_group: clubGroup.trim() || undefined,
-        upi_id_used: selectedUpi,
-        utr_number: cleanUtr,
+        pay_later: isPayLater,
+        upi_id_used: selectedUpi || undefined,
+        utr_number: isPayLater ? undefined : cleanUtr,
         categories: categoriesPayload,
       };
 
       const formData = new FormData();
       formData.append('data', JSON.stringify(registrationData));
-      if (screenshotFile) {
+      if (!isPayLater && screenshotFile) {
         formData.append('screenshot', screenshotFile);
       }
 
@@ -1179,144 +1182,198 @@ export default function TournamentStorefrontPage() {
                   </div>
                 </div>
 
-                {selectedCounts.totalFee > 0 && (
-                  <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                    <div className="text-center">
-                      <div className="text-xs font-bold text-white">Pay via UPI</div>
-                      <p className="text-[11px] text-slate-400">Scan QR or open your UPI app</p>
-                    </div>
+                {/* Pay Now vs Pay Later Toggle */}
+                <div
+                  role="tablist"
+                  aria-label="Payment option"
+                  className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950 border border-slate-800"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={paymentMode === 'PAY_NOW'}
+                    onClick={() => setPaymentMode('PAY_NOW')}
+                    className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-bold transition ${
+                      paymentMode === 'PAY_NOW'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Pay Now (UPI)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={paymentMode === 'PAY_LATER'}
+                    onClick={() => setPaymentMode('PAY_LATER')}
+                    className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs font-bold transition ${
+                      paymentMode === 'PAY_LATER'
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Pay Later (Reserve Spot)
+                  </button>
+                </div>
 
-                    <div className="flex justify-center">
-                      <div className="p-2.5 bg-white rounded-xl inline-block">
-                        <img
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                            `upi://pay?pa=${selectedUpi}&pn=${encodeURIComponent(
-                              tournament.title.slice(0, 30)
-                            )}&am=${selectedCounts.totalFee}&cu=INR&tn=Reg+${p1Name.slice(0, 10)}`
-                          )}`}
-                          alt="UPI QR Code"
-                          className="w-36 h-36"
-                        />
-                      </div>
-                    </div>
+                {paymentMode === 'PAY_LATER' ? (
+                  <InlineAlert variant="warning" title="Spot Reserved — Pay Anytime">
+                    Your spot will be reserved with pending dues (
+                    <strong>{formatCurrency(selectedCounts.totalFee)}</strong>). You can pay via
+                    UPI QR or link anytime from your{' '}
+                    <Link href="/player/dashboard" className="underline font-bold">
+                      Player Dashboard
+                    </Link>
+                    .
+                  </InlineAlert>
+                ) : (
+                  <>
+                    {selectedCounts.totalFee > 0 && (
+                      <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                        <div className="text-center">
+                          <div className="text-xs font-bold text-white">Pay via UPI</div>
+                          <p className="text-[11px] text-slate-400">Scan QR or open your UPI app</p>
+                        </div>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span>Organizer UPI ID</span>
-                        <button
-                          type="button"
-                          onClick={handleCopyUpi}
-                          className="text-emerald-400 font-semibold hover:underline inline-flex items-center gap-1"
-                        >
-                          {copiedUpi ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          {copiedUpi ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                      <select
-                        value={selectedUpi}
-                        onChange={(e) => setSelectedUpi(e.target.value)}
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs font-mono"
-                      >
-                        {(tournament.upi_ids || []).map((id) => (
-                          <option key={id} value={id}>
-                            {id}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <a
-                      href={`upi://pay?pa=${selectedUpi}&pn=${encodeURIComponent(
-                        tournament.title.slice(0, 30)
-                      )}&am=${selectedCounts.totalFee}&cu=INR&tn=Tournament+Registration`}
-                      className="min-h-[44px] flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
-                    >
-                      <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                      Open UPI App
-                    </a>
-                  </div>
-                )}
-
-                <div className="space-y-3 pt-1">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      UTR / Reference Number *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="432109876543"
-                      value={utrNumber}
-                      onChange={(e) => setUtrNumber(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-sm uppercase placeholder-slate-600 focus:outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      Payment Screenshot *
-                    </label>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
-
-                    {screenshotPreview ? (
-                      <div className="p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-3">
-                        <img
-                          src={screenshotPreview}
-                          alt="Screenshot"
-                          className="w-11 h-11 object-cover rounded-lg"
-                        />
-                        <div className="text-xs truncate flex-1">
-                          <div className="font-semibold text-white truncate">
-                            {screenshotFile?.name || 'receipt.jpg'}
-                          </div>
-                          <div className="text-[11px] text-emerald-400">
-                            Ready
-                            {screenshotFile ? ` (${Math.max(1, Math.round(screenshotFile.size / 1024))} KB)` : ''}
+                        <div className="flex justify-center">
+                          <div className="p-2.5 bg-white rounded-xl inline-block">
+                            <img
+                              src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+                                `upi://pay?pa=${selectedUpi}&pn=${encodeURIComponent(
+                                  tournament.title.slice(0, 30)
+                                )}&am=${selectedCounts.totalFee}&cu=INR&tn=Reg+${p1Name.slice(0, 10)}`
+                              )}`}
+                              alt="UPI QR Code"
+                              className="w-36 h-36"
+                            />
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          aria-label="Remove screenshot"
-                          onClick={() => {
-                            if (screenshotPreview && screenshotPreview.startsWith('blob:')) {
-                              URL.revokeObjectURL(screenshotPreview);
-                            }
-                            setScreenshotFile(null);
-                            setScreenshotPreview(null);
-                          }}
-                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-400"
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs text-slate-400">
+                            <span>Organizer UPI ID</span>
+                            <button
+                              type="button"
+                              onClick={handleCopyUpi}
+                              className="text-emerald-400 font-semibold hover:underline inline-flex items-center gap-1"
+                            >
+                              {copiedUpi ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              {copiedUpi ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
+                          <select
+                            value={selectedUpi}
+                            onChange={(e) => setSelectedUpi(e.target.value)}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs font-mono"
+                          >
+                            {(tournament.upi_ids || []).map((id) => (
+                              <option key={id} value={id}>
+                                {id}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <a
+                          href={`upi://pay?pa=${selectedUpi}&pn=${encodeURIComponent(
+                            tournament.title.slice(0, 30)
+                          )}&am=${selectedCounts.totalFee}&cu=INR&tn=Tournament+Registration`}
+                          className="min-h-[44px] flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
                         >
-                          <X className="w-4 h-4" />
-                        </button>
+                          <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                          Open UPI App
+                        </a>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="w-full min-h-[44px] py-2.5 px-4 border border-dashed border-slate-700 hover:border-emerald-500/50 rounded-xl bg-slate-950 text-xs text-slate-300 flex items-center justify-center gap-2 transition"
-                      >
-                        <Upload className="w-4 h-4 text-emerald-400" />
-                        Upload Screenshot (PNG/JPG)
-                      </button>
                     )}
-                  </div>
-                </div>
+
+                    <div className="space-y-3 pt-1">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">
+                          UTR / Reference Number *
+                        </label>
+                        <input
+                          type="text"
+                          required={paymentMode === 'PAY_NOW'}
+                          placeholder="432109876543"
+                          value={utrNumber}
+                          onChange={(e) => setUtrNumber(e.target.value)}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono text-sm uppercase placeholder-slate-600 focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1">
+                          Payment Screenshot *
+                        </label>
+                        <input
+                          type="file"
+                          ref={fileInputRef}
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleFileChange}
+                          className="hidden"
+                        />
+
+                        {screenshotPreview ? (
+                          <div className="p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-3">
+                            <img
+                              src={screenshotPreview}
+                              alt="Screenshot"
+                              className="w-11 h-11 object-cover rounded-lg"
+                            />
+                            <div className="text-xs truncate flex-1">
+                              <div className="font-semibold text-white truncate">
+                                {screenshotFile?.name || 'receipt.jpg'}
+                              </div>
+                              <div className="text-[11px] text-emerald-400">
+                                Ready
+                                {screenshotFile ? ` (${Math.max(1, Math.round(screenshotFile.size / 1024))} KB)` : ''}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Remove screenshot"
+                              onClick={() => {
+                                if (screenshotPreview && screenshotPreview.startsWith('blob:')) {
+                                  URL.revokeObjectURL(screenshotPreview);
+                                }
+                                setScreenshotFile(null);
+                                setScreenshotPreview(null);
+                              }}
+                              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-rose-400"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="w-full min-h-[44px] py-2.5 px-4 border border-dashed border-slate-700 hover:border-emerald-500/50 rounded-xl bg-slate-950 text-xs text-slate-300 flex items-center justify-center gap-2 transition"
+                          >
+                            <Upload className="w-4 h-4 text-emerald-400" />
+                            Upload Screenshot (PNG/JPG)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 {submitError && <InlineAlert variant="error">{submitError}</InlineAlert>}
 
                 <button
                   type="submit"
                   disabled={submitting || Object.keys(selectedCats).length === 0}
-                  className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-sm transition"
+                  className={`w-full min-h-[48px] py-3 px-4 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-sm transition ${
+                    paymentMode === 'PAY_LATER'
+                      ? 'bg-amber-400 hover:bg-amber-300'
+                      : 'bg-emerald-500 hover:bg-emerald-400'
+                  }`}
                 >
                   {submitting
                     ? 'Submitting...'
+                    : paymentMode === 'PAY_LATER'
+                    ? `Reserve Spot — Pay Later (${formatCurrency(selectedCounts.totalFee)})`
                     : `Complete Registration (${formatCurrency(selectedCounts.totalFee)})`}
                 </button>
               </div>
@@ -1380,7 +1437,10 @@ export default function TournamentStorefrontPage() {
                     {tournament?.venue}
                   </p>
                 </div>
-                <StatusBadge tone="amber" label="Under Review" />
+                <StatusBadge
+                  tone="amber"
+                  label={successResult.pay_later ? 'Payment Pending (Pay Later)' : 'Under Review'}
+                />
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1391,8 +1451,12 @@ export default function TournamentStorefrontPage() {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-slate-400">UTR</div>
-                  <div className="font-mono font-bold text-white">{successResult.utr_number}</div>
+                  <div className="text-slate-400">
+                    {successResult.pay_later ? 'Payment' : 'UTR'}
+                  </div>
+                  <div className="font-mono font-bold text-white">
+                    {successResult.pay_later ? 'Pay Later' : successResult.utr_number}
+                  </div>
                 </div>
               </div>
 
@@ -1441,16 +1505,26 @@ export default function TournamentStorefrontPage() {
                   ))}
                 </div>
                 <div className="pt-2 border-t border-slate-800 flex justify-between font-bold text-sm text-white">
-                  <span>Total Paid</span>
+                  <span>{successResult.pay_later ? 'Pending Dues' : 'Total Paid'}</span>
                   <span className="text-emerald-400 font-mono">
                     {formatCurrency(successResult.expected_amount)}
                   </span>
                 </div>
               </div>
 
-              <InlineAlert variant="info">
-                Present this digital or printed pass at the venue desk on match day.
-              </InlineAlert>
+              {successResult.pay_later ? (
+                <InlineAlert variant="warning">
+                  Spot reserved! Complete your UPI payment anytime from your{' '}
+                  <Link href="/player/dashboard" className="underline font-bold">
+                    Player Dashboard
+                  </Link>
+                  .
+                </InlineAlert>
+              ) : (
+                <InlineAlert variant="info">
+                  Present this digital or printed pass at the venue desk on match day.
+                </InlineAlert>
+              )}
             </div>
 
             <div className="no-print space-y-2">

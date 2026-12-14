@@ -71,6 +71,8 @@ class PlayerRegistrationItem(BaseModel):
     tournament_title: str
     tournament_venue: Optional[str] = None
     tournament_start_date: Optional[str] = None
+    tournament_upi_ids: List[str] = []
+    primary_upi_id: Optional[str] = None
     category_id: uuid.UUID
     category_code: str
     category_name: str
